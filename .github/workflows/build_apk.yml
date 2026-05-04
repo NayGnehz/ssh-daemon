@@ -1,0 +1,34 @@
+name: Build Android APK
+
+# 触发条件：当你手动点击运行，或者向主分支推送代码时
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "master", "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: 获取源代码
+      uses: actions/checkout@v4
+
+    - name: 设置 Java 环境 (通常使用 JDK 17)
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+
+    - name: 赋予 gradlew 执行权限
+      run: chmod +x gradlew
+
+    - name: 开始编译打包 (Debug版)
+      run: ./gradlew assembleDebug
+
+    - name: 提取生成的 APK 文件
+      uses: actions/upload-artifact@v4
+      with:
+        name: my-app-apk   # 最终你下载的压缩包名字
+        path: app/build/outputs/apk/debug/*.apk  # APK的默认生成路径
