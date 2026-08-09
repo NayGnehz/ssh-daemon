@@ -9,7 +9,7 @@ versionCode = "61"
 versionName = "2.1.42-fork.1"
 
 # Build tools
-androidGradlePlugin = "9.3.0"
+androidGradlePlugin = "9.3.1"
 
 # Core dependencies
 sshd = "2.19.0"
