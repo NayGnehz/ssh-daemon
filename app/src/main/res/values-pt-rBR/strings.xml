@@ -18,6 +18,12 @@
 
 
     <string name="password_authentication_enabled">Senha ativada</string>
+    <string name="auto_random_password_enabled">Gerar senha automaticamente</string>
+    <string name="public_key_authentication_enabled">Autenticação por chave pública</string>
+    <string name="password_required">É necessária uma senha não vazia</string>
+    <string name="public_key_directory_creation_failed">Não foi possível criar o diretório de chaves públicas</string>
+    <string name="public_key_auth_disabled_title">Autenticação por chave pública desativada</string>
+    <string name="public_key_auth_disabled_message">Ative a autenticação por chave pública para usar as chaves de:\n\n%1$s</string>
 
     <string name="sftp_root_path">Caminho raiz</string>
 

@@ -18,6 +18,12 @@
 
 
     <string name="password_authentication_enabled">Пароль активирован</string>
+    <string name="auto_random_password_enabled">Автоматически создавать пароль</string>
+    <string name="public_key_authentication_enabled">Аутентификация по открытому ключу</string>
+    <string name="password_required">Требуется непустой пароль</string>
+    <string name="public_key_directory_creation_failed">Не удалось создать каталог открытых ключей</string>
+    <string name="public_key_auth_disabled_title">Аутентификация по открытому ключу отключена</string>
+    <string name="public_key_auth_disabled_message">Включите аутентификацию по открытому ключу, чтобы использовать ключи из:\n\n%1$s</string>
 
     <string name="sftp_root_path">Корневой путь</string>
 

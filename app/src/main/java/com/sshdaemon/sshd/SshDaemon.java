@@ -42,6 +42,7 @@ import org.apache.sshd.common.util.threads.ThreadUtils;
 import org.apache.sshd.contrib.server.subsystem.sftp.SimpleAccessControlSftpEventListener;
 import org.apache.sshd.server.ServerBuilder;
 import org.apache.sshd.server.SshServer;
+import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
@@ -70,6 +71,7 @@ public class SshDaemon extends Service {
     public static final String PASSWORD = "password";
     public static final String SFTP_ROOT_PATH = "sftpRootPath";
     public static final String PASSWORD_AUTH_ENABLED = "passwordAuthenticationEnabled";
+    public static final String PUBLIC_KEY_AUTH_ENABLED = "publicKeyAuthenticationEnabled";
     public static final String READ_ONLY = "readOnly";
     private static final Logger logger = getLogger();
     private static final int THREAD_POOL_SIZE = 10;
@@ -100,8 +102,16 @@ public class SshDaemon extends Service {
     }
 
     public SshDaemon(String selectedInterface, int port, String user, String password, String sftpRootPath,
-                     boolean passwordAuthEnabled, boolean readOnly) {
-        init(selectedInterface, port, user, password, sftpRootPath, passwordAuthEnabled, readOnly);
+                     boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly) {
+        init(selectedInterface, port, user, password, sftpRootPath, passwordAuthEnabled,
+                publicKeyAuthEnabled, readOnly, getRootPath());
+    }
+
+    SshDaemon(String selectedInterface, int port, String user, String password, String sftpRootPath,
+              boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly,
+              String externalRootPath) {
+        init(selectedInterface, port, user, password, sftpRootPath, passwordAuthEnabled,
+                publicKeyAuthEnabled, readOnly, externalRootPath);
     }
 
     public static boolean publicKeyAuthenticationExists() {
@@ -139,7 +149,8 @@ public class SshDaemon extends Service {
     }
 
     private void init(String selectedInterface, int port, String user, String password, String sftpRootPath,
-                      boolean passwordAuthEnabled, boolean readOnly) {
+                      boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly,
+                      String externalRootPath) {
 
         if (port < 1024 || port > 65535) {
             throw new IllegalArgumentException("Port must be between 1024 and 65535");
@@ -149,9 +160,14 @@ public class SshDaemon extends Service {
             throw new IllegalArgumentException("SFTP root path does not exist or is not writable");
         }
 
-        var rootPath = getRootPath();
+        var rootPath = requireNonNull(externalRootPath, "External root path must not be null");
+        if (!rootPath.endsWith(File.separator)) {
+            rootPath += File.separator;
+        }
         var path = rootPath + SSH_DAEMON;
-        createDirIfNotExists(path);
+        if (!createDirIfNotExists(path)) {
+            throw new IllegalArgumentException("Could not create the SSH daemon directory: " + path);
+        }
         System.setProperty("user.home", sftpRootPath);
 
         this.sshd = ServerBuilder
@@ -166,17 +182,37 @@ public class SshDaemon extends Service {
         sshd.setPort(port);
 
         var authorizedKeyPath = rootPath + AUTHORIZED_KEY_PATH;
-        var authorizedKeyFile = new File(authorizedKeyPath);
-        if (authorizedKeyFile.exists()) {
-            final var authenticator = new SshPublicKeyAuthenticator();
-            if (authenticator.loadKeysFromPath(authorizedKeyPath)) {
-                sshd.setPublickeyAuthenticator(authenticator);
-            } else {
-                logger.warn("Failed to load authorized keys from {}", authorizedKeyPath);
+        SshPublicKeyAuthenticator publicKeyAuthenticator = null;
+        boolean authorizedKeysLoaded = false;
+        if (publicKeyAuthEnabled) {
+            publicKeyAuthenticator = new SshPublicKeyAuthenticator();
+            authorizedKeysLoaded = publicKeyAuthenticator.loadKeysFromPath(authorizedKeyPath);
+            if (!authorizedKeysLoaded) {
+                logger.warn("No valid authorized keys could be loaded from {}", authorizedKeyPath);
             }
         }
 
-        if (passwordAuthEnabled || !authorizedKeyFile.exists()) {
+        AuthenticationPolicy authenticationPolicy = AuthenticationPolicy.resolve(
+                publicKeyAuthEnabled,
+                authorizedKeysLoaded,
+                passwordAuthEnabled
+        );
+
+        if (authenticationPolicy.isPublicKeyAuthenticationEnabled()) {
+            sshd.setPublickeyAuthenticator(publicKeyAuthenticator);
+        } else {
+            // ServerBuilder installs ~/.ssh/authorized_keys authentication by default.
+            // Replace it explicitly so the feature toggle cannot be bypassed.
+            sshd.setPublickeyAuthenticator(RejectAllPublickeyAuthenticator.INSTANCE);
+        }
+
+        if (!authenticationPolicy.isConfigurationUsable(password)) {
+            throw new IllegalArgumentException(
+                    "Password must not be empty when password authentication is enabled"
+            );
+        }
+
+        if (authenticationPolicy.isPasswordAuthenticationEnabled()) {
             sshd.setPasswordAuthenticator(new SshPasswordAuthenticator(user, password));
         }
 
@@ -185,15 +221,10 @@ public class SshDaemon extends Service {
         sshd.setGSSAuthenticator(null);
         sshd.setHostBasedAuthenticator(null);
 
-        // Ensure authentication is required - no anonymous access
-        if (!authorizedKeyFile.exists() && !passwordAuthEnabled) {
-            throw new IllegalStateException("No authentication method is enabled. Either enable password authentication or provide authorized keys.");
-        }
-
         // Log authentication configuration for debugging
         logger.info("Authentication configuration:");
-        logger.info("  - Public key auth: {}", authorizedKeyFile.exists());
-        logger.info("  - Password auth: {}", passwordAuthEnabled || !authorizedKeyFile.exists());
+        logger.info("  - Public key auth: {}", authenticationPolicy.isPublicKeyAuthenticationEnabled());
+        logger.info("  - Password auth: {}", authenticationPolicy.isPasswordAuthenticationEnabled());
         logger.info("  - User: {}", user);
 
         var keyProvider =
@@ -257,8 +288,10 @@ public class SshDaemon extends Service {
             var sftpRootPath = requireNonNull(intent.getStringExtra(SFTP_ROOT_PATH),
                     "SFTP root path must not be null");
             var passwordAuthEnabled = intent.getBooleanExtra(PASSWORD_AUTH_ENABLED, true);
+            var publicKeyAuthEnabled = intent.getBooleanExtra(PUBLIC_KEY_AUTH_ENABLED, true);
             var readOnly = intent.getBooleanExtra(READ_ONLY, false);
-            init(interfaceName, port, user, password, sftpRootPath, passwordAuthEnabled, readOnly);
+            init(interfaceName, port, user, password, sftpRootPath, passwordAuthEnabled,
+                    publicKeyAuthEnabled, readOnly, getRootPath());
             sshd.start();
             isServiceRunning = true;
             sendBroadcast(new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName()));

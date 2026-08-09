@@ -63,6 +63,13 @@ android {
         }
     }
 
+    bundle {
+        language {
+            // Preference migration reads every historical translation at runtime.
+            enableSplit = false
+        }
+    }
+
     lint {
         baseline = file("lint-baseline.xml")
         // BouncyCastle's bcpkix jar ships an empty checkServerTrusted; not our

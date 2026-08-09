@@ -1,0 +1,4 @@
+# Deliberately malformed entries used to verify that damaged key files are rejected.
+ssh-rsa definitely-not-base64 corrupted@example
+not-a-key
+ssh-ed25519 AAAA truncated@example

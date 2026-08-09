@@ -18,6 +18,12 @@
 
 
     <string name="password_authentication_enabled">Password enabled</string>
+    <string name="auto_random_password_enabled">Automatically generate password</string>
+    <string name="public_key_authentication_enabled">Public key authentication</string>
+    <string name="password_required">A non-empty password is required</string>
+    <string name="public_key_directory_creation_failed">Could not create the public key directory</string>
+    <string name="public_key_auth_disabled_title">Public Key Authentication Disabled</string>
+    <string name="public_key_auth_disabled_message">Enable public key authentication to use keys from:\n\n%1$s</string>
 
     <string name="sftp_root_path">Root path</string>
 

@@ -5,25 +5,29 @@ import static com.sshdaemon.sshd.SshDaemon.INTERFACE;
 import static com.sshdaemon.sshd.SshDaemon.PASSWORD;
 import static com.sshdaemon.sshd.SshDaemon.PASSWORD_AUTH_ENABLED;
 import static com.sshdaemon.sshd.SshDaemon.PORT;
+import static com.sshdaemon.sshd.SshDaemon.PUBLIC_KEY_AUTH_ENABLED;
 import static com.sshdaemon.sshd.SshDaemon.READ_ONLY;
 import static com.sshdaemon.sshd.SshDaemon.SFTP_ROOT_PATH;
 import static com.sshdaemon.sshd.SshDaemon.USER;
+import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
+import static com.sshdaemon.util.ExternalStorage.getRootPath;
 
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
+import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
 import com.sshdaemon.MainActivity;
 import com.sshdaemon.R;
+import com.sshdaemon.settings.SshDaemonPreferences;
 
 public class SshDaemonTileService extends TileService {
 
@@ -81,30 +85,39 @@ public class SshDaemonTileService extends TileService {
     }
 
     private void startSshDaemon() {
-        SharedPreferences prefs = getSharedPreferences("com.sshdaemon.MainActivity", MODE_PRIVATE);
+        SshDaemonPreferences preferences = SshDaemonPreferences.open(this);
+        boolean passwordAuthEnabled = preferences.isPasswordAuthenticationEnabled();
+        boolean publicKeyAuthEnabled = preferences.isPublicKeyAuthenticationEnabled();
+        if (publicKeyAuthEnabled
+                && !createDirIfNotExists(getRootPath() + SshDaemon.SSH_DAEMON)) {
+            Toast.makeText(
+                    this,
+                    R.string.public_key_directory_creation_failed,
+                    Toast.LENGTH_LONG
+            ).show();
+            openMainActivity();
+            return;
+        }
+        boolean authorizedKeysLoaded = publicKeyAuthEnabled
+                && SshDaemon.publicKeyAuthenticationExists();
+        String password = preferences.getPassword();
+        AuthenticationPolicy authenticationPolicy = AuthenticationPolicy.resolve(
+                publicKeyAuthEnabled,
+                authorizedKeysLoaded,
+                passwordAuthEnabled
+        );
 
-        boolean passwordAuthEnabled = prefs.getBoolean(getString(R.string.password_authentication_enabled), true);
-        String password = prefs.getString(getString(R.string.default_password_value), null);
-
-        if (passwordAuthEnabled && (password == null || password.isEmpty()) && !SshDaemon.publicKeyAuthenticationExists()) {
-            // Can't start without credentials — open the app instead
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startActivityAndCollapse(PendingIntent.getActivity(
-                        this, 0, intent, PendingIntent.FLAG_IMMUTABLE));
-            } else {
-                //noinspection StartActivityAndCollapseDeprecated
-                startActivityAndCollapse(intent);
-            }
+        if (authenticationPolicy.isPasswordAuthenticationEnabled()
+                && !authenticationPolicy.isPasswordUsable(password)) {
+            openMainActivity();
             return;
         }
 
-        String selectedInterface = prefs.getString(getString(R.string.select_network_interface), null);
-        String portStr = prefs.getString(getString(R.string.default_port_value), getString(R.string.default_port_value));
-        String user = prefs.getString(getString(R.string.default_user_value), getString(R.string.default_user_value));
-        String sftpRootPath = prefs.getString(getString(R.string.sftp_root_path), "/");
-        boolean readOnly = prefs.getBoolean(getString(R.string.read_only), false);
+        String selectedInterface = preferences.getNetworkInterface();
+        String portStr = preferences.getPort(getString(R.string.default_port_value));
+        String user = preferences.getUser(getString(R.string.default_user_value));
+        String sftpRootPath = preferences.getSftpRootPath();
+        boolean readOnly = preferences.isReadOnly();
 
         int port;
         try {
@@ -120,9 +133,22 @@ public class SshDaemonTileService extends TileService {
         intent.putExtra(PASSWORD, password != null ? password : "");
         intent.putExtra(SFTP_ROOT_PATH, sftpRootPath);
         intent.putExtra(PASSWORD_AUTH_ENABLED, passwordAuthEnabled);
+        intent.putExtra(PUBLIC_KEY_AUTH_ENABLED, publicKeyAuthEnabled);
         intent.putExtra(READ_ONLY, readOnly);
 
         ContextCompat.startForegroundService(this, intent);
+    }
+
+    private void openMainActivity() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startActivityAndCollapse(PendingIntent.getActivity(
+                    this, 0, intent, PendingIntent.FLAG_IMMUTABLE));
+        } else {
+            //noinspection StartActivityAndCollapseDeprecated
+            startActivityAndCollapse(intent);
+        }
     }
 
     private void stopSshDaemon() {

@@ -1,0 +1,164 @@
+name: Build Debug APK
+
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 37
+        run: sdkmanager --channel=3 --install "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Test and build Debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --warning-mode=all --stacktrace
+
+      - name: Validate Debug APK
+        id: apk-metadata
+        env:
+          APK_PATH: app/build/outputs/apk/debug/app-debug.apk
+          OUTPUT_METADATA_PATH: app/build/outputs/apk/debug/output-metadata.json
+        run: |
+          set -euo pipefail
+
+          if [[ ! -s "$APK_PATH" ]]; then
+            echo "::error file=$APK_PATH::Debug APK is missing or empty."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import shlex
+          import tomllib
+
+          apk_path = pathlib.Path(os.environ["APK_PATH"])
+          metadata_path = pathlib.Path(os.environ["OUTPUT_METADATA_PATH"])
+          catalog_path = pathlib.Path("gradle/libs.versions.toml")
+
+          if not metadata_path.is_file():
+              raise SystemExit(f"Missing APK output metadata: {metadata_path}")
+
+          with metadata_path.open(encoding="utf-8") as stream:
+              metadata = json.load(stream)
+          with catalog_path.open("rb") as stream:
+              catalog = tomllib.load(stream)
+
+          elements = metadata.get("elements", [])
+          matches = [item for item in elements if item.get("outputFile") == apk_path.name]
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"Expected exactly one metadata entry for {apk_path.name}, found {len(matches)}"
+              )
+
+          element = matches[0]
+          expected_application_id = "com.daemon.ssh"
+          expected_version_code = int(catalog["versions"]["versionCode"])
+          expected_version_name = str(catalog["versions"]["versionName"])
+
+          if metadata.get("applicationId") != expected_application_id:
+              raise SystemExit(
+                  "Unexpected applicationId in output metadata: "
+                  f"{metadata.get('applicationId')!r}"
+              )
+          if element.get("versionCode") != expected_version_code:
+              raise SystemExit(
+                  "Version code mismatch between output metadata and version catalog: "
+                  f"{element.get('versionCode')!r} != {expected_version_code!r}"
+              )
+          if element.get("versionName") != expected_version_name:
+              raise SystemExit(
+                  "Version name mismatch between output metadata and version catalog: "
+                  f"{element.get('versionName')!r} != {expected_version_name!r}"
+              )
+
+          expected_values_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "apk-expected.env"
+          with expected_values_path.open("w", encoding="utf-8") as stream:
+              stream.write(
+                  f"EXPECTED_APPLICATION_ID={shlex.quote(expected_application_id)}\n"
+              )
+              stream.write(f"EXPECTED_VERSION_CODE={expected_version_code}\n")
+              stream.write(f"EXPECTED_VERSION_NAME={shlex.quote(expected_version_name)}\n")
+          PY
+
+          source "$RUNNER_TEMP/apk-expected.env"
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT/build-tools" ]]; then
+            echo "::error::Android SDK build-tools directory was not found."
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR=""
+          while IFS= read -r candidate; do
+            if [[ -x "$candidate/aapt" && -x "$candidate/apksigner" ]]; then
+              BUILD_TOOLS_DIR="$candidate"
+              break
+            fi
+          done < <(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d -print | sort -Vr)
+
+          if [[ -z "$BUILD_TOOLS_DIR" ]]; then
+            echo "::error::No Android build-tools installation contains both aapt and apksigner."
+            exit 1
+          fi
+
+          BADGING="$("$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH")"
+          PACKAGE_LINE="$(printf '%s\n' "$BADGING" | sed -n '1p')"
+          ACTUAL_APPLICATION_ID="$(printf '%s\n' "$PACKAGE_LINE" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          ACTUAL_VERSION_CODE="$(printf '%s\n' "$PACKAGE_LINE" | sed -n "s/.* versionCode='\([^']*\)'.*/\1/p")"
+          ACTUAL_VERSION_NAME="$(printf '%s\n' "$PACKAGE_LINE" | sed -n "s/.* versionName='\([^']*\)'.*/\1/p")"
+
+          if [[ "$ACTUAL_APPLICATION_ID" != "$EXPECTED_APPLICATION_ID" ]]; then
+            echo "::error::$APK_PATH has applicationId '$ACTUAL_APPLICATION_ID'; expected '$EXPECTED_APPLICATION_ID'."
+            exit 1
+          fi
+          if [[ "$ACTUAL_VERSION_CODE" != "$EXPECTED_VERSION_CODE" ]]; then
+            echo "::error::$APK_PATH has versionCode '$ACTUAL_VERSION_CODE'; expected '$EXPECTED_VERSION_CODE'."
+            exit 1
+          fi
+          if [[ "$ACTUAL_VERSION_NAME" != "$EXPECTED_VERSION_NAME" ]]; then
+            echo "::error::$APK_PATH has versionName '$ACTUAL_VERSION_NAME'; expected '$EXPECTED_VERSION_NAME'."
+            exit 1
+          fi
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
+          APK_DIR="$(dirname "$APK_PATH")"
+          APK_NAME="$(basename "$APK_PATH")"
+          (
+            cd "$APK_DIR"
+            sha256sum "$APK_NAME" > "$APK_NAME.sha256"
+            cat "$APK_NAME.sha256"
+          )
+
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          echo "artifact-name=ssh-daemon-debug-$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk-metadata.outputs.artifact-name }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error

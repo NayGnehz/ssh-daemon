@@ -18,6 +18,12 @@
 
 
     <string name="password_authentication_enabled">Пароль увімкнено</string>
+    <string name="auto_random_password_enabled">Автоматично створювати пароль</string>
+    <string name="public_key_authentication_enabled">Автентифікація за відкритим ключем</string>
+    <string name="password_required">Потрібен непорожній пароль</string>
+    <string name="public_key_directory_creation_failed">Не вдалося створити каталог відкритих ключів</string>
+    <string name="public_key_auth_disabled_title">Автентифікацію за відкритим ключем вимкнено</string>
+    <string name="public_key_auth_disabled_message">Увімкніть автентифікацію за відкритим ключем, щоб використовувати ключі з:\n\n%1$s</string>
 
     <string name="sftp_root_path">Корінний шлях</string>
 

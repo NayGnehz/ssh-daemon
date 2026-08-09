@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,8 +20,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import org.apache.sshd.server.SshServer;
+import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 
 class SshDaemonTest {
 
@@ -145,6 +151,23 @@ class SshDaemonTest {
     class PublicKeyAuthTests {
 
         @Test
+        @DisplayName("Should explicitly reject public keys when the feature is disabled")
+        void testDisabledPublicKeyAuthenticationUsesRejectAll(@TempDir Path tempDir) throws Exception {
+            SshDaemon daemon = new SshDaemon(
+                    "127.0.0.1", 2222, "user", "pass", tempDir.toString(),
+                    true, false, false, tempDir.toString()
+            );
+            Field serverField = SshDaemon.class.getDeclaredField("sshd");
+            serverField.setAccessible(true);
+            SshServer server = (SshServer) serverField.get(daemon);
+
+            assertSame(
+                    RejectAllPublickeyAuthenticator.INSTANCE,
+                    server.getPublickeyAuthenticator()
+            );
+        }
+
+        @Test
         @DisplayName("Should handle public key authentication check")
         void testPublicKeyAuthenticationExists() {
             // This test will depend on the actual file system state
@@ -185,25 +208,31 @@ class SshDaemonTest {
 
         @Test
         @DisplayName("Should validate port range in constructor")
-        void testPortValidation() {
+        void testPortValidation(@TempDir Path tempDir) {
             // Test valid ports
-            assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 1024, "user", "pass", "/tmp", true, false),
+            assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 1024, "user", "pass",
+                            tempDir.toString(), true, true, false, tempDir.toString()),
                     "Port 1024 should be valid");
-            assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 65535, "user", "pass", "/tmp", true, false),
+            assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 65535, "user", "pass",
+                            tempDir.toString(), true, true, false, tempDir.toString()),
                     "Port 65535 should be valid");
 
             // Test invalid ports
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 1023, "user", "pass", "/tmp", true, false),
+                    () -> new SshDaemon("127.0.0.1", 1023, "user", "pass", tempDir.toString(),
+                            true, true, false, tempDir.toString()),
                     "Port 1023 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 65536, "user", "pass", "/tmp", true, false),
+                    () -> new SshDaemon("127.0.0.1", 65536, "user", "pass", tempDir.toString(),
+                            true, true, false, tempDir.toString()),
                     "Port 65536 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 0, "user", "pass", "/tmp", true, false),
+                    () -> new SshDaemon("127.0.0.1", 0, "user", "pass", tempDir.toString(),
+                            true, true, false, tempDir.toString()),
                     "Port 0 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", -1, "user", "pass", "/tmp", true, false),
+                    () -> new SshDaemon("127.0.0.1", -1, "user", "pass", tempDir.toString(),
+                            true, true, false, tempDir.toString()),
                     "Negative port should be invalid");
         }
 
@@ -212,7 +241,7 @@ class SshDaemonTest {
         void testSftpRootPathValidation() {
             // Test with non-existent path
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 2222, "user", "pass", "/definitely/does/not/exist", true, false),
+                    () -> new SshDaemon("127.0.0.1", 2222, "user", "pass", "/definitely/does/not/exist", true, true, false),
                     "Non-existent SFTP root path should throw exception");
         }
     }
