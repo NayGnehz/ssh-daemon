@@ -1,48 +1,99 @@
 [CmdletBinding()]
 param(
-    [string]$Jdk,
-    [string]$AndroidSdk,
-    [string]$GradlePath,
-    [string[]]$Tasks = @('assembleDebug')
+    [string]$InstanceId='main',
+    [string[]]$Tasks=@('assembleDebug'),
+    [switch]$PrepareOffline
 )
-$ErrorActionPreference = 'Stop'
-if (-not $Jdk -or -not $AndroidSdk -or -not $GradlePath) {
-    throw 'The shared JDK 17, SDK 37, Gradle 9.7.0 and AGP/Maven offline closure is not installed yet. Supply explicit -Jdk, -AndroidSdk and -GradlePath; no global fallback or download is attempted.'
+$ErrorActionPreference='Stop'
+$sourceRoot=$PSScriptRoot
+$ancestor=[IO.DirectoryInfo]$sourceRoot
+while($ancestor -and !(Test-Path -LiteralPath (Join-Path $ancestor.FullName '_开发环境\bin\Invoke-Portable.ps1'))){$ancestor=$ancestor.Parent}
+if(!$ancestor){throw 'Restore the shared _开发环境 beside the workspace.'}
+$entry=Join-Path $ancestor.FullName '_开发环境\bin\Invoke-Portable.ps1'
+$context=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
+Import-Module (Join-Path $context.environmentRoot 'bin\PortableCache.psm1') -Force
+$lock=Get-Content -LiteralPath (Join-Path $sourceRoot 'portable-build.lock.json') -Raw|ConvertFrom-Json
+function Get-PinnedSharedChild([string]$Relative){
+ if([IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)'){throw 'Invalid shared relative path'}
+ $full=[IO.Path]::GetFullPath((Join-Path $context.environmentRoot $Relative))
+ if(!$full.StartsWith($context.environmentRoot.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Path leaves shared environment'}
+ return Assert-PortablePlainPath $full
 }
-$directory = [IO.DirectoryInfo]$PSScriptRoot
-while ($directory -and -not (Test-Path -LiteralPath (Join-Path $directory.FullName '_开发环境\bin\Invoke-Portable.ps1'))) { $directory = $directory.Parent }
-if (-not $directory) { throw 'Restore the shared _开发环境 beside the workspace.' }
-$entry = Join-Path $directory.FullName '_开发环境\bin\Invoke-Portable.ps1'
-Import-Module (Join-Path $directory.FullName '_开发环境\bin\PortableCache.psm1') -Force
-$sourceRoot = $PSScriptRoot
-$callback = {
-    param($context)
-    $values = & $entry -Action Environment -ProjectId sshdaemon -InstanceId main
-    $saved = @{}
-    try {
-        foreach ($property in $values.PSObject.Properties) {
-            $saved[$property.Name] = [Environment]::GetEnvironmentVariable($property.Name, 'Process')
-            [Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value, 'Process')
-        }
-        $overrides = @{
-            JAVA_HOME = $Jdk
-            ANDROID_HOME = $AndroidSdk
-            ANDROID_SDK_ROOT = $AndroidSdk
-            GRADLE_USER_HOME = (Join-Path $context.instanceRoot 'gradle-home')
-            PORTABLE_BUILD_ROOT = (Join-Path $context.instanceRoot 'build')
-            TEMP = (Join-Path $context.instanceRoot 'temp')
-            TMP = (Join-Path $context.instanceRoot 'temp')
-            TMPDIR = (Join-Path $context.instanceRoot 'temp')
-        }
-        foreach ($name in $overrides.Keys) {
-            if (-not $saved.ContainsKey($name)) { $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
-            [Environment]::SetEnvironmentVariable($name, [string]$overrides[$name], 'Process')
-        }
-        [void][IO.Directory]::CreateDirectory($overrides.TEMP)
-        & $GradlePath --offline --no-daemon '-Dorg.gradle.java.installations.auto-download=false' --project-cache-dir (Join-Path $context.instanceRoot 'gradle-project-cache') -p $sourceRoot @Tasks
-        if ($LASTEXITCODE -ne 0) { throw "Gradle failed with exit $LASTEXITCODE" }
-    } finally {
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+$toolManifest=Get-PinnedSharedChild $lock.toolchainManifest
+if((Get-FileHash -LiteralPath $toolManifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.toolchainSha256){throw 'Pinned Android toolchain manifest changed; restore matching fixed tools/lock.'}
+$toolchain=Get-Content -LiteralPath $toolManifest -Raw|ConvertFrom-Json
+$java=Get-PinnedSharedChild $toolchain.jdk.java
+$jdk=Get-PinnedSharedChild $toolchain.jdk.root
+$sdk=Get-PinnedSharedChild $toolchain.androidSdk.root
+$gradle=Get-PinnedSharedChild $toolchain.gradle.root
+$nativeModule=Get-PinnedSharedChild 'bin/AndroidPortableProcess.psm1'
+if((Get-FileHash -LiteralPath $nativeModule -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.processHelperSha256){throw 'Portable process helper differs from the pinned source'}
+$cli=Join-Path $gradle ('lib\gradle-gradle-cli-main-'+$toolchain.gradle.version+'.jar')
+$agent=Join-Path $gradle ('lib\agents\gradle-instrumentation-agent-'+$toolchain.gradle.version+'.jar')
+foreach($path in @($java,$cli,$agent,(Join-Path $sdk 'platforms\android-37.0\android.jar'))){if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Pinned Android build payload missing'}}
+$callback={
+ param($context)
+ Import-Module $nativeModule -Force
+ $values=& $entry -Action Environment -ProjectId sshdaemon -InstanceId $InstanceId
+ $temporary=Join-Path $context.instanceRoot 'temp'
+ $gradleHome=Join-Path $context.instanceRoot 'gradle-home'
+ $userHome=Join-Path $context.instanceRoot 'user-home'
+ foreach($path in @($temporary,$gradleHome,$userHome,(Join-Path $context.instanceRoot 'android-home'))){$null=Assert-PortablePlainPath $path;[void][IO.Directory]::CreateDirectory($path)}
+ $saved=@{}
+ try {
+  $overrides=[ordered]@{}
+  foreach($property in $values.PSObject.Properties){$overrides[$property.Name]=[string]$property.Value}
+  $overrides.JAVA_HOME=$jdk;$overrides.ANDROID_HOME=$sdk;$overrides.ANDROID_SDK_ROOT=$sdk
+  $overrides.GRADLE_USER_HOME=$gradleHome;$overrides.ANDROID_USER_HOME=Join-Path $context.instanceRoot 'android-home'
+  $overrides.PORTABLE_BUILD_ROOT=Join-Path $context.instanceRoot 'build'
+  foreach($name in @('TEMP','TMP','TMPDIR')){$overrides[$name]=$temporary}
+  $overrides.JAVA_TOOL_OPTIONS='-Duser.home="'+$userHome+'" -Djava.io.tmpdir="'+$temporary+'" -Dfile.encoding=UTF-8'
+  foreach($name in @('_JAVA_OPTIONS','JDK_JAVA_OPTIONS','JAVA_OPTS','GRADLE_OPTS')){$overrides[$name]=$null}
+  foreach($name in $overrides.Keys){$saved[$name]=@{present=(Test-Path -LiteralPath ('Env:'+$name));value=[Environment]::GetEnvironmentVariable($name,'Process')};if($null -eq $overrides[$name]){Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($name,$overrides[$name],'Process')}}
+  $seedRestored=$false
+  if(!$PrepareOffline){
+   if(!$lock.offlineSeedManifestSha256){throw 'Fixed offline dependencies have not been prepared. Use -PrepareOffline once to prepare explicitly, then freeze the resulting packages in the shared environment.'}
+   $seedPath=Get-PinnedSharedChild $lock.offlineSeedManifest
+   if((Get-FileHash -LiteralPath $seedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.offlineSeedManifestSha256){throw 'Offline dependency manifest changed'}
+   $seed=Get-Content -LiteralPath $seedPath -Raw|ConvertFrom-Json
+   $archive=Get-PinnedSharedChild $seed.archive
+   if((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $seed.archiveSha256){throw 'Offline dependency archive mismatch'}
+   $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+   foreach($file in $seed.files){if(!$file.path.StartsWith('modules-2/')){throw 'Unexpected seed layout'};$expected.Add($file.path,$file)}
+   $zip=[IO.Compression.ZipFile]::OpenRead($archive);$seen=0
+   try {
+    foreach($item in $zip.Entries){
+     if($item.FullName.EndsWith('/')){continue}
+     $relative=$item.FullName.Replace('\','/')
+     if($relative.Contains(':') -or $relative -match '(^|/)\.\.(/|$)' -or !$expected.ContainsKey($relative)){throw 'Unsafe or undeclared offline dependency entry'}
+     $file=$expected[$relative];if($item.Length -ne $file.bytes){throw 'Offline seed size mismatch'}
+     $target=[IO.Path]::GetFullPath((Join-Path (Join-Path $gradleHome 'caches') $relative))
+     if(!$target.StartsWith($gradleHome+'\caches\',[StringComparison]::OrdinalIgnoreCase)){throw 'Seed leaves project cache'}
+     $null=Assert-PortablePlainPath $target
+     $isMatching=(Test-Path -LiteralPath $target -PathType Leaf) -and (Get-Item -LiteralPath $target).Length -eq $file.bytes -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $file.sha256
+     if(!$isMatching){
+      [void][IO.Directory]::CreateDirectory((Split-Path $target));$sourceStream=$item.Open();$output=[IO.File]::Open($target,'Create','Write','None')
+      try{$sourceStream.CopyTo($output);$output.Flush($true)}finally{$sourceStream.Dispose();$output.Dispose()}
+      if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -cne $file.sha256){throw 'Restored dependency hash mismatch'}
+     }
+     $seen++
     }
+   }finally{$zip.Dispose()}
+   if($seen -ne $expected.Count){throw 'Incomplete offline dependency archive'}
+   $seedRestored=$true
+  }
+  $arguments=[Collections.Generic.List[string]]::new()
+  foreach($arg in @('-Xmx64m','-Xms64m',('-javaagent:'+$agent),'-Dorg.gradle.appname=gradle',('-Dorg.gradle.java.home='+$jdk),('-Dorg.gradle.java.installations.paths='+$jdk),'-Dorg.gradle.java.installations.auto-detect=false','-Dorg.gradle.java.installations.auto-download=false','-jar',$cli,'--no-daemon','--no-watch-fs','--no-configuration-cache','--console=plain','--max-workers=2','-Pandroid.overridePathCheck=true','-Pandroid.builder.sdkDownload=false','--project-cache-dir',(Join-Path $context.instanceRoot 'gradle-project-cache'),'-p',$sourceRoot)){$arguments.Add($arg)}
+  if(!$PrepareOffline){$arguments.Add('--offline')}
+  foreach($task in $Tasks){$arguments.Add($task)}
+  $logRoot=Join-Path $temporary ('native\gradle-'+[Guid]::NewGuid().ToString('N'))
+  $run=Invoke-AndroidPortableProcess -FilePath $java -Arguments $arguments.ToArray() -WorkingDirectory $sourceRoot -LogRoot $logRoot
+  $buildRoot=Join-Path $context.instanceRoot 'build';[void][IO.Directory]::CreateDirectory($buildRoot)
+  $artifacts=@(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.apk'|ForEach-Object {[pscustomobject]@{path=$_.FullName;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
+  $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
+  [IO.File]::WriteAllText((Join-Path $buildRoot 'portable-build-result.json'),($result|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
+  if($run.ExitCode -ne 0){throw ('Gradle build failed; inspect '+$logRoot)}
+  $result|ConvertTo-Json -Depth 7
+ }finally{foreach($name in $saved.Keys){if($saved[$name].present){[Environment]::SetEnvironmentVariable($name,$saved[$name].value,'Process')}else{Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}}}
 }.GetNewClosure()
-Invoke-PortableInstance -ProjectId sshdaemon -InstanceId main -Mode Prepare -Body $callback
+Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepare -Body $callback
