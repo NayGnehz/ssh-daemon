@@ -16,3 +16,23 @@
 /gradle/native/
 /gradle/workers/
 /gradle/wrapper/
+
+# Private state, signing material and generated distributions are never source commits.
+**/build/
+*.keystore
+*.jks
+*.pem
+*.key
+*.p12
+*.pfx
+*.apk
+*.aab
+*.idsig
+*.aar
+*.so
+*.zip
+.env
+.env.*
+/tools/
+/.local/
+/.private/
