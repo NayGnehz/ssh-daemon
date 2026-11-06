@@ -7,9 +7,9 @@ param(
 $ErrorActionPreference='Stop'
 $sourceRoot=$PSScriptRoot
 $ancestor=[IO.DirectoryInfo]$sourceRoot
-while($ancestor -and !(Test-Path -LiteralPath (Join-Path $ancestor.FullName '_开发环境\bin\Invoke-Portable.ps1'))){$ancestor=$ancestor.Parent}
-if(!$ancestor){throw 'Restore the shared _开发环境 beside the workspace.'}
-$entry=Join-Path $ancestor.FullName '_开发环境\bin\Invoke-Portable.ps1'
+while($ancestor -and !(Test-Path -LiteralPath (Join-Path $ancestor.FullName '_env\bin\Invoke-Portable.ps1'))){$ancestor=$ancestor.Parent}
+if(!$ancestor){throw 'Restore the shared _env beside the workspace.'}
+$entry=Join-Path $ancestor.FullName '_env\bin\Invoke-Portable.ps1'
 $context=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
 Import-Module (Join-Path $context.environmentRoot 'bin\PortableCache.psm1') -Force
 $lock=Get-Content -LiteralPath (Join-Path $sourceRoot 'portable-build.lock.json') -Raw|ConvertFrom-Json
