@@ -11,7 +11,7 @@ A simple  SSH/SFTP server for your Android phone.
 
 ## Compilation
 
-For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream Gradle wrapper remains available for independent builds.
+For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream wrapper scripts are retained, but their generated wrapper payload is not included in this source tree.
 
 This project is based on the [mina-sshd](https://github.com/apache/mina-sshd) project.
 
@@ -30,7 +30,19 @@ This project is licensed under GNU GENERAL PUBLIC LICENSE Version 2 or any later
      alt="Get it on Google Play"
      height="80">](https://play.google.com/store/apps/details?id=com.daemon.ssh)
 
-## Shared workspace layout (2026-11-05)
+## Shared workspace layout
+
+The source directory is `SshDaemon`, registered as ProjectId `sshdaemon`. The workspace follows its root `AGENTS.md`:
+
+| Location relative to the workspace | Contents |
+| --- | --- |
+| `SshDaemon/` | Source, resources, tests, documentation, build scripts and locks |
+| `_env/` | Pinned tools, SDKs, offline dependencies, manifests and licenses |
+| `_cache/projects/sshdaemon/<instance>/` | Regenerable builds, candidates, caches and temporary debug signing |
+| `_releases/sshdaemon/` | Accepted complete releases, when present |
+| `_data/sshdaemon/` | Real user data and private signing material, when needed |
+
+Release and data roots are reserved; building does not create them or promote a candidate. Android application data remains on the device. Keep real keys out of the source and cache. The tracked SSH key fixtures in `app/src/test/resources` are synthetic upstream test resources.
 
 Double-click `Build.cmd`, or run it in a terminal. It locates the backed-up shared PowerShell, JDK, Android SDK and Gradle automatically. Android Studio and globally installed tools are not required. The execution-policy override applies only to that PowerShell process and changes no system policy.
 
@@ -40,6 +52,6 @@ The resulting APK is a build candidate in `build/app/outputs/apk/debug` beneath 
 
 `portable-build.lock.json` pins the shared toolchain, process helper and offline-dependency manifest. Missing or mismatched fixed packages produce an error; there is no global fallback or automatic network download. `-InstanceId` selects an independent cache. Maintainers can explicitly use `-PrepareOffline` to prepare dependencies online, then freeze the successful set. Normal builds remain offline.
 
-The entry permits the existing Chinese workspace path using AGP's documented `android.overridePathCheck` parameter. It does not rename directories, map drives or change Windows settings. Owned subprocesses run in the shared helper's Windows Job and settle completely before releasing the instance lease.
+The entry locates `_env` through its ancestors and directs both root and module outputs to the selected cache instance via `PORTABLE_BUILD_ROOT`. Gradle's workspace fallback is `_cache/projects/sshdaemon/main/build`. Managed directory names use ASCII English. Owned subprocesses run in the shared helper's Windows Job and settle completely before releasing the instance lease.
 
-Move the source and backed-up `_env` together to another supported Windows machine; the build cache can be regenerated. Clean-Windows, physical-offline and different-drive external verification remains deferred under the user's existing decision. The upstream wrapper remains for others choosing their own build route.
+Move the source and backed-up `_env` together to another supported Windows machine; the build cache can be regenerated. Also back up accepted releases and real data separately. Clean-Windows, physical-offline and different-drive external verification remains deferred under the user's existing decision. Independent upstream-wrapper builds require restoring their wrapper payload outside this managed source layout.

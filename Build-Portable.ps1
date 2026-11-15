@@ -31,8 +31,11 @@ if((Get-FileHash -LiteralPath $nativeModule -Algorithm SHA256).Hash.ToLowerInvar
 $cli=Join-Path $gradle ('lib\gradle-gradle-cli-main-'+$toolchain.gradle.version+'.jar')
 $agent=Join-Path $gradle ('lib\agents\gradle-instrumentation-agent-'+$toolchain.gradle.version+'.jar')
 foreach($path in @($java,$cli,$agent,(Join-Path $sdk 'platforms\android-37.0\android.jar'))){if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Pinned Android build payload missing'}}
+# The instance callback runs in a dynamic module; capture the helper explicitly.
+$getPinnedSharedChild=${function:Get-PinnedSharedChild}.GetNewClosure()
 $callback={
  param($context)
+ $ErrorActionPreference='Stop'
  Import-Module $nativeModule -Force
  $values=& $entry -Action Environment -ProjectId sshdaemon -InstanceId $InstanceId
  $temporary=Join-Path $context.instanceRoot 'temp'
@@ -53,10 +56,10 @@ $callback={
   $seedRestored=$false
   if(!$PrepareOffline){
    if(!$lock.offlineSeedManifestSha256){throw 'Fixed offline dependencies have not been prepared. Use -PrepareOffline once to prepare explicitly, then freeze the resulting packages in the shared environment.'}
-   $seedPath=Get-PinnedSharedChild $lock.offlineSeedManifest
+   $seedPath=& $getPinnedSharedChild $lock.offlineSeedManifest
    if((Get-FileHash -LiteralPath $seedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.offlineSeedManifestSha256){throw 'Offline dependency manifest changed'}
    $seed=Get-Content -LiteralPath $seedPath -Raw|ConvertFrom-Json
-   $archive=Get-PinnedSharedChild $seed.archive
+   $archive=& $getPinnedSharedChild $seed.archive
    if((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $seed.archiveSha256){throw 'Offline dependency archive mismatch'}
    $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
    foreach($file in $seed.files){if(!$file.path.StartsWith('modules-2/')){throw 'Unexpected seed layout'};$expected.Add($file.path,$file)}

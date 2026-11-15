@@ -1,11 +1,11 @@
 // Keep generated module output outside this source tree when in the shared workspace.
 def workspaceDirectory = rootDir
-while (workspaceDirectory != null && !new File(workspaceDirectory, "_开发环境").isDirectory()) {
+while (workspaceDirectory != null && !new File(workspaceDirectory, "_env/bin/Invoke-Portable.ps1").isFile()) {
     workspaceDirectory = workspaceDirectory.parentFile
 }
-if (workspaceDirectory != null) {
-    def outputDirectory = System.getenv("PORTABLE_BUILD_ROOT")
-    def sharedOutput = outputDirectory ? new File(outputDirectory) : new File(workspaceDirectory, "_开发缓存/projects/sshdaemon/main/build")
+def outputDirectory = System.getenv("PORTABLE_BUILD_ROOT")
+if (outputDirectory || workspaceDirectory != null) {
+    def sharedOutput = outputDirectory ? new File(outputDirectory) : new File(workspaceDirectory, "_cache/projects/sshdaemon/main/build")
     layout.buildDirectory = new File(sharedOutput, "root")
     subprojects {
         layout.buildDirectory = new File(sharedOutput, project.path.substring(1).replace(':', '/'))

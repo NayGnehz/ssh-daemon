@@ -3,7 +3,7 @@ setlocal
 set "portableRoot=%~dp0"
 :findRoot
 set "portableEnvironment="
-for /d %%D in ("%portableRoot%_*") do if exist "%%~fD\bin\Invoke-Portable.ps1" set "portableEnvironment=%%~fD"
+if exist "%portableRoot%_env\bin\Invoke-Portable.ps1" set "portableEnvironment=%portableRoot%_env"
 if defined portableEnvironment goto foundRoot
 for %%I in ("%portableRoot%..") do set "portableParent=%%~fI\"
 if /i "%portableParent%"=="%portableRoot%" (
