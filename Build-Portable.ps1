@@ -31,8 +31,60 @@ if((Get-FileHash -LiteralPath $nativeModule -Algorithm SHA256).Hash.ToLowerInvar
 $cli=Join-Path $gradle ('lib\gradle-gradle-cli-main-'+$toolchain.gradle.version+'.jar')
 $agent=Join-Path $gradle ('lib\agents\gradle-instrumentation-agent-'+$toolchain.gradle.version+'.jar')
 foreach($path in @($java,$cli,$agent,(Join-Path $sdk 'platforms\android-37.0\android.jar'))){if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Pinned Android build payload missing'}}
+function Complete-SshOwnedBuild {
+    param([Parameter(Mandatory)]$Context,[Parameter(Mandatory)][string]$NativeRoot,[bool]$Succeeded)
+    # Called only after the entire build/sign/validation body has returned.
+    Import-Module (Join-Path $Context.environmentRoot 'bin/PortableCache.psm1')
+    $parent=Assert-PortablePlainPath (Join-Path $Context.instanceRoot 'temp/native')
+    $current=Assert-PortablePlainPath ([IO.Path]::GetFullPath($NativeRoot))
+    if([IO.Path]::GetDirectoryName($current) -ine $parent -or [IO.Path]::GetFileName($current) -notmatch '^gradle-[0-9a-f]{32}$'){throw 'Build finish refuses an unowned native log root.'}
+    function Test-OwnedNativeRootClosed($Entries,[string]$Path){
+        if($Entries.Count-eq0){return $true}
+        $proofs=@($Entries|Where-Object {!$_.PSIsContainer -and $_.Name-eq'proof.json'})
+        if(!$proofs.Count){return $false}
+        foreach($proof in $proofs){
+            try{$record=Get-Content -LiteralPath $proof.FullName -Raw|ConvertFrom-Json}catch{return $false}
+            $properties=@($record.PSObject.Properties.Name)
+            foreach($name in @('jobActive','stdoutDrained','stderrDrained','outputsFlushed')){if($name-notin$properties){return $false}}
+            if($record.jobActive-ne0 -or !$record.stdoutDrained -or !$record.stderrDrained -or !$record.outputsFlushed){return $false}
+        }
+        foreach($step in @($Entries|Where-Object PSIsContainer)){
+            if($step.Parent.FullName-ieq$Path -and !(Test-Path -LiteralPath (Join-Path $step.FullName 'proof.json'))){return $false}
+        }
+        return $true
+    }
+    $currentEntries=@(Get-ChildItem -LiteralPath $current -Force -Recurse)
+    if(@($currentEntries|Where-Object {($_.Attributes-band[IO.FileAttributes]::ReparsePoint) -or $_.Name-eq'.git'}).Count){throw 'Build finish refuses a link or source history.'}
+    if(!(Test-OwnedNativeRootClosed $currentEntries $current)){
+        # No cleanup at all, including older staging, until this build is terminal.
+        return [pscustomobject]@{nativeSettled=$false;nativeLogTreesRemoved=0;retainedDiagnosticTrees=1;incrementalAndDependencyCachesRemoved=$false;previewDirectoriesSelected=$false}
+    }
+    $settled=$true;$removed=0;$retained=0
+    foreach($directory in @(Get-ChildItem -LiteralPath $parent -Directory -ErrorAction Stop)){
+        if($directory.Name -notmatch '^gradle-[0-9a-f]{32}$'){continue}
+        $path=Assert-PortablePlainPath $directory.FullName
+        $entries=@(Get-ChildItem -LiteralPath $path -Force -Recurse)
+        if(@($entries|Where-Object {($_.Attributes-band[IO.FileAttributes]::ReparsePoint) -or $_.Name-eq'.git'}).Count){throw 'Build finish refuses a link or source history.'}
+        $closed=Test-OwnedNativeRootClosed $entries $path
+        if(!$closed){if($path-ieq$current){$settled=$false};$retained++;continue}
+        if($path-ieq$current -and !$Succeeded){
+            # Keep only this failure's bounded log tails; images/previews are not selected.
+            foreach($log in @($entries|Where-Object {!$_.PSIsContainer -and $_.Name-in@('stdout.log','stderr.log') -and $_.Length-gt65536})){
+                $stream=[IO.File]::Open($log.FullName,'Open','ReadWrite','None')
+                try{$tail=[byte[]]::new(65536);[void]$stream.Seek(-65536,'End');$stream.ReadExactly($tail);$stream.Position=0;$stream.Write($tail);$stream.SetLength($tail.Length);$stream.Flush($true)}finally{$stream.Dispose()}
+            }
+            $retained++;continue
+        }
+        # Exact generated native-log tree, under the still-held original instance lease.
+        Remove-Item -LiteralPath $path -Recurse -Force
+        $removed++
+    }
+    return [pscustomobject]@{nativeSettled=$settled;nativeLogTreesRemoved=$removed;retainedDiagnosticTrees=$retained;incrementalAndDependencyCachesRemoved=$false;previewDirectoriesSelected=$false}
+}
+
 # The instance callback runs in a dynamic module; capture the helper explicitly.
 $getPinnedSharedChild=${function:Get-PinnedSharedChild}.GetNewClosure()
+$finishOwnedBuild=${function:Complete-SshOwnedBuild}.GetNewClosure()
 $callback={
  param($context)
  $ErrorActionPreference='Stop'
@@ -42,7 +94,7 @@ $callback={
  $gradleHome=Join-Path $context.instanceRoot 'gradle-home'
  $userHome=Join-Path $context.instanceRoot 'user-home'
  foreach($path in @($temporary,$gradleHome,$userHome,(Join-Path $context.instanceRoot 'android-home'))){$null=Assert-PortablePlainPath $path;[void][IO.Directory]::CreateDirectory($path)}
- $saved=@{}
+ $saved=@{};$logRoot=$null;$buildSucceeded=$false
  try {
   $overrides=[ordered]@{}
   foreach($property in $values.PSObject.Properties){$overrides[$property.Name]=[string]$property.Value}
@@ -119,7 +171,16 @@ $callback={
   $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;localPublished=($run.ExitCode -eq 0 -and $artifacts.Count -gt 0);published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
   [IO.File]::WriteAllText((Join-Path $buildRoot 'portable-build-result.json'),($result|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
   if($run.ExitCode -ne 0){throw ('Gradle build failed; inspect '+$logRoot)}
+  $buildSucceeded=$true
   $result|ConvertTo-Json -Depth 7
- }finally{foreach($name in $saved.Keys){if($saved[$name].present){[Environment]::SetEnvironmentVariable($name,$saved[$name].value,'Process')}else{Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}}}
+ }finally{
+  try {
+   if($logRoot -and (Test-Path -LiteralPath $logRoot)){
+    $finish= & $finishOwnedBuild -Context $context -NativeRoot $logRoot -Succeeded $buildSucceeded
+    [void][IO.Directory]::CreateDirectory((Assert-PortablePlainPath (Join-Path $context.instanceRoot 'build')))
+    [IO.File]::WriteAllText((Join-Path $context.instanceRoot 'build/portable-cleanup-result.json'),($finish|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+   }
+  } finally {foreach($name in $saved.Keys){if($saved[$name].present){[Environment]::SetEnvironmentVariable($name,$saved[$name].value,'Process')}else{Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}}}
+ }
 }.GetNewClosure()
 Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepare -Body $callback

@@ -1,0 +1,51 @@
+[CmdletBinding()]
+param([string]$InstanceId='finish-20261117')
+$ErrorActionPreference='Stop'
+$sourceRoot=Split-Path $PSScriptRoot
+$ancestor=[IO.DirectoryInfo]$sourceRoot
+while($ancestor -and !(Test-Path -LiteralPath (Join-Path $ancestor.FullName '_env/bin/Invoke-Portable.ps1'))){$ancestor=$ancestor.Parent}
+$entry=Join-Path $ancestor.FullName '_env/bin/Invoke-Portable.ps1'
+$layout=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
+Import-Module (Join-Path $layout.environmentRoot 'bin/PortableCache.psm1') -Force
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $sourceRoot 'Build-Portable.ps1'),[ref]$tokens,[ref]$errors)
+$function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst] -and $node.Name-eq'Complete-SshOwnedBuild'},$true))
+if($errors.Count -or $function.Count-ne1){throw 'Expected one valid project build finish.'}
+$text=$function[0].Body.Extent.Text
+$finish=[scriptblock]::Create($text.Substring(1,$text.Length-2))
+Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepare -Body ({
+ param($context)
+ $fixture=Assert-PortablePlainPath (Join-Path $context.instanceRoot ('temp/build-finish-test-'+[Guid]::NewGuid().ToString('N')))
+ [void][IO.Directory]::CreateDirectory($fixture)
+ try {
+  $fake=$context.PSObject.Copy();$fake.instanceRoot=$fixture
+  $native=Join-Path $fixture 'temp/native';[void][IO.Directory]::CreateDirectory($native)
+  $keep=@('gradle-home/caches/dependency.jar','build/incremental/keep.class','temp/current-preview/image.png')
+  foreach($rel in $keep){$path=Join-Path $fixture $rel;[void][IO.Directory]::CreateDirectory((Split-Path $path));[IO.File]::WriteAllText($path,'SYNTHETIC REUSE/VIEW')}
+  function New-ProofRoot([char]$Suffix,[int]$Active){
+   $path=Join-Path $native ('gradle-'+([string]$Suffix*32));[void][IO.Directory]::CreateDirectory($path)
+   [IO.File]::WriteAllText((Join-Path $path 'proof.json'),(@{jobActive=$Active;stdoutDrained=$true;stderrDrained=$true;outputsFlushed=$true}|ConvertTo-Json))
+   [IO.File]::WriteAllBytes((Join-Path $path 'stdout.log'),[byte[]]::new(100000))
+   return $path
+  }
+  $old=New-ProofRoot 'a' 0;$current=New-ProofRoot 'b' 1
+  $result=& $finish -Context $fake -NativeRoot $current -Succeeded $true
+  if($result.nativeSettled -or !(Test-Path -LiteralPath $current) -or !(Test-Path -LiteralPath $old)){throw 'Any cleanup occurred before the current native run became terminal.'}
+  # Terminal proof is the boundary; no cleanup is called from a tool step.
+  [IO.File]::WriteAllText((Join-Path $current 'proof.json'),(@{jobActive=0;stdoutDrained=$true;stderrDrained=$true;outputsFlushed=$true}|ConvertTo-Json))
+  $result=& $finish -Context $fake -NativeRoot $current -Succeeded $true
+  if(!$result.nativeSettled -or (Test-Path -LiteralPath $current) -or (Test-Path -LiteralPath $old)){throw 'Settled successful logs were not removed.'}
+  $failed=New-ProofRoot 'c' 0
+  $result=& $finish -Context $fake -NativeRoot $failed -Succeeded $false
+  if(!(Test-Path -LiteralPath $failed) -or (Get-Item -LiteralPath (Join-Path $failed 'stdout.log')).Length-ne65536){throw 'Latest failed diagnostics were not bounded.'}
+  foreach($rel in $keep){if([IO.File]::ReadAllText((Join-Path $fixture $rel))-cne'SYNTHETIC REUSE/VIEW'){throw 'Incremental/dependency/preview changed.'}}
+  $outside=Join-Path $fixture 'temp/unrelated'
+  $rejected=$false;try{$null=& $finish -Context $fake -NativeRoot $outside -Succeeded $true}catch{$rejected=$true}
+  if(!$rejected){throw 'Finish accepted a non-owned path.'}
+  [pscustomobject]@{passed=5;scope='AST-extracted terminal native-log finish, synthetic cache only';builds=0;deviceCommands=0;realReleaseWrites=0;realDataReads=0;matchingCachesAndPreviewRetained=$true}
+ } finally {
+  $null=Assert-PortablePlainPath $fixture
+  if(!$fixture.StartsWith(($layout.instanceRoot+'\temp\'),[StringComparison]::OrdinalIgnoreCase)){throw 'Fixture cleanup escaped its exact instance.'}
+  Remove-Item -LiteralPath $fixture -Recurse -Force
+ }
+}.GetNewClosure())

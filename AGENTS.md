@@ -7,3 +7,9 @@ Read the workspace root AGENTS.md first. This project owns only its source, regi
 - Preserve current offline Gradle incremental state and matching dependencies. The superseded online preparation tree is no longer a recovery requirement; `_env` contains the fixed toolchain and offline seed.
 - Preserve upstream bootstrap resources, synthetic test keys and Git history. Do not inspect/hash personal keys or data, connect devices or use maintenance as permission to install a build.
 - PortableEnvironment.ps1 and LocalProductPublication.ps1 use synthetic cache fixtures; do not claim their success is an APK/device acceptance.
+
+## End-of-build cleanup (2026-11-17)
+
+- Complete all compilation, signing, validation, local selection and native consumers before cleanup. The original instance Prepare/lease stays held through terminal cleanup; never trim from a running tool step. Latest successful fixed product paths replace their predecessor without creating version piles; failed/incomplete builds never replace the current package.
+- After native Job=0 and drained/flushed proofs, remove only owned generated native log trees; retain bounded tails for the current failed run. Keep matching tool/dependency caches and compilation classes, signing handoffs and compatibility fixtures. Unknown or unproven native activity is deferred, never killed.
+- Current preview/image directories are outside this selector and remain available during the build and for any explicitly current viewing consumer. Do not recursively wipe temp, build, or the whole instance.
