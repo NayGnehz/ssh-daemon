@@ -47,6 +47,11 @@ $callback={
   $overrides=[ordered]@{}
   foreach($property in $values.PSObject.Properties){$overrides[$property.Name]=[string]$property.Value}
   $overrides.JAVA_HOME=$jdk;$overrides.ANDROID_HOME=$sdk;$overrides.ANDROID_SDK_ROOT=$sdk
+  # Replace the caller PATH tail after merging shared defaults; use only the
+  # selected fixed Android tools and Windows runtime commands.
+  $overrides.PATH=@((Join-Path $jdk 'bin'),(Join-Path $gradle 'bin'),(Join-Path $sdk ('build-tools\'+$toolchain.androidSdk.buildTools)),(Join-Path $sdk 'platform-tools'),[Environment]::GetFolderPath('System'),[Environment]::GetFolderPath('Windows')) -join [IO.Path]::PathSeparator
+  $overrides.NUGET_SCRATCH=Join-Path $temporary 'nuget-scratch'
+  [void][IO.Directory]::CreateDirectory($overrides.NUGET_SCRATCH)
   $overrides.GRADLE_USER_HOME=$gradleHome;$overrides.ANDROID_USER_HOME=Join-Path $context.instanceRoot 'android-home'
   $overrides.PORTABLE_BUILD_ROOT=Join-Path $context.instanceRoot 'build'
   foreach($name in @('TEMP','TMP','TMPDIR')){$overrides[$name]=$temporary}
@@ -55,7 +60,7 @@ $callback={
   foreach($name in $overrides.Keys){$saved[$name]=@{present=(Test-Path -LiteralPath ('Env:'+$name));value=[Environment]::GetEnvironmentVariable($name,'Process')};if($null -eq $overrides[$name]){Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($name,$overrides[$name],'Process')}}
   $seedRestored=$false
   if(!$PrepareOffline){
-   if(!$lock.offlineSeedManifestSha256){throw 'Fixed offline dependencies have not been prepared. Use -PrepareOffline once to prepare explicitly, then freeze the resulting packages in the shared environment.'}
+   if(!$lock.offlineSeedManifestSha256){throw 'Fixed offline dependencies have not been prepared. Ask shared maintenance to publish the pinned offline closure. -PrepareOffline is an explicit local acquisition step only; it does not authorize writing _env.'}
    $seedPath=& $getPinnedSharedChild $lock.offlineSeedManifest
    if((Get-FileHash -LiteralPath $seedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.offlineSeedManifestSha256){throw 'Offline dependency manifest changed'}
    $seed=Get-Content -LiteralPath $seedPath -Raw|ConvertFrom-Json

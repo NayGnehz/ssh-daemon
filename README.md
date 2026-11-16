@@ -11,7 +11,7 @@ A simple  SSH/SFTP server for your Android phone.
 
 ## Compilation
 
-For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream wrapper scripts are retained, but their generated wrapper payload is not included in this source tree.
+For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream wrapper scripts and source-distributed bootstrap JAR are retained as project resources; the shared portable entry uses the pinned shared Gradle directly and does not execute that bootstrap.
 
 This project is based on the [mina-sshd](https://github.com/apache/mina-sshd) project.
 
@@ -50,8 +50,8 @@ Double-click `Build.cmd`, or run it in a terminal. It locates the backed-up shar
 
 The resulting APK is a build candidate in `build/app/outputs/apk/debug` beneath that cache instance, not an accepted release. This build does not connect a phone or use existing personal signing keys. Application source, version and behavior are unchanged.
 
-`portable-build.lock.json` pins the shared toolchain, process helper and offline-dependency manifest. Missing or mismatched fixed packages produce an error; there is no global fallback or automatic network download. `-InstanceId` selects an independent cache. Maintainers can explicitly use `-PrepareOffline` to prepare dependencies online, then freeze the successful set. Normal builds remain offline.
+`portable-build.lock.json` pins the shared toolchain, process helper and offline-dependency manifest. Missing or mismatched fixed packages produce an error; there is no global fallback or automatic network download. `-InstanceId` selects an independent cache. `-PrepareOffline` explicitly prepares dependencies online in this project cache only. Publishing or changing the shared offline closure belongs to shared maintenance. Normal builds remain offline; ordinary successful builds and cache reuse need no maintenance report.
 
 The entry locates `_env` through its ancestors and directs both root and module outputs to the selected cache instance via `PORTABLE_BUILD_ROOT`. Gradle's workspace fallback is `_cache/projects/sshdaemon/main/build`. Managed directory names use ASCII English. Owned subprocesses run in the shared helper's Windows Job and settle completely before releasing the instance lease.
 
-Move the source and backed-up `_env` together to another supported Windows machine; the build cache can be regenerated. Also back up accepted releases and real data separately. Clean-Windows, physical-offline and different-drive external verification remains deferred under the user's existing decision. Independent upstream-wrapper builds require restoring their wrapper payload outside this managed source layout.
+Move the source and backed-up `_env` together to another supported Windows machine; the build cache can be regenerated. Also back up accepted releases and real data separately. Clean-Windows, physical-offline and different-drive external verification remains deferred under the user's existing decision. Independent upstream-wrapper builds are outside the managed offline entry; their upstream network/tool requirements do not provide a fallback for `Build.cmd`.
