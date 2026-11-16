@@ -98,7 +98,25 @@ $callback={
   $run=Invoke-AndroidPortableProcess -FilePath $java -Arguments $arguments.ToArray() -WorkingDirectory $sourceRoot -LogRoot $logRoot
   $buildRoot=Join-Path $context.instanceRoot 'build';[void][IO.Directory]::CreateDirectory($buildRoot)
   $artifacts=@(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.apk'|ForEach-Object {[pscustomobject]@{path=$_.FullName;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
-  $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
+  if($run.ExitCode -eq 0 -and $artifacts.Count){
+   $published=@($artifacts|Sort-Object { (Get-Item -LiteralPath $_.path).LastWriteTimeUtc } -Descending)[0]
+   if([IO.Path]::GetFileName($published.path) -cne 'app-debug.apk'){throw 'A non-debug APK requires its project signing/completeness finish before publication.'}
+   $sourceContext=$context
+   $publish={
+    param($publicationContext)
+    $target=Assert-PortablePlainPath (Join-Path $sourceContext.releaseRoot 'android-current')
+    [void][IO.Directory]::CreateDirectory($target)
+    $destination=Assert-PortablePlainPath (Join-Path $target 'app-debug.apk')
+    [IO.File]::Move($published.path,$destination,$true)
+    $published.path=$destination
+    [IO.File]::Copy((Join-Path $sourceRoot 'LICENSE'),(Join-Path $target 'LICENSE'),$true)
+    [IO.File]::WriteAllText((Join-Path $target 'README.md'),"# SshDaemon Android package`n`nLatest successful source-build debug APK. Development status; not automatically installed or device-tested. Source and GPL license are backed up with the project. Only the latest complete local package is retained.`n",[Text.UTF8Encoding]::new($false))
+    $package=[ordered]@{projectId='sshdaemon';productLine='android-app';status='development';artifact='app-debug.apk';bytes=$published.bytes;sha256=$published.sha256;sourceInstance=$sourceContext.instanceId;completedAt=[DateTimeOffset]::Now.ToString('o');installed=$false;deviceTested=$false}
+    [IO.File]::WriteAllText((Join-Path $target 'package.json'),($package|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+   }.GetNewClosure()
+   Invoke-PortableInstance -ProjectId sshdaemon -InstanceId local-publication -Mode Prepare -Body $publish
+  }
+  $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;localPublished=($run.ExitCode -eq 0 -and $artifacts.Count -gt 0);published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
   [IO.File]::WriteAllText((Join-Path $buildRoot 'portable-build-result.json'),($result|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
   if($run.ExitCode -ne 0){throw ('Gradle build failed; inspect '+$logRoot)}
   $result|ConvertTo-Json -Depth 7
