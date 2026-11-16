@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "status": "local-portable-build-complete",
+  "project": "sshdaemon",
+  "checkedAt": "2026-11-05T23:31:47.6704091+08:00",
+  "scope": "Existing assembleDebug only; no app code/version/UI refactor",
+  "actualBuilds": [
+    {
+      "instance": "portable-prepare-20261105",
+      "offline": false,
+      "fixedSeedRestored": false,
+      "artifact": [
+        {
+          "path": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-prepare-20261105\\build\\app\\outputs\\apk\\debug\\app-debug.apk",
+          "bytes": 12326295,
+          "sha256": "10aab6f5c0ece9a93177a27b84e8323d45ad3e17dbdc7da7afdb480da0281d1f"
+        }
+      ],
+      "proof": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-prepare-20261105\\temp\\native\\gradle-20c61947e20d4c06a604e7ae0952ffd6\\proof.json",
+      "jobEmptyAndStreamsFlushed": true
+    },
+    {
+      "instance": "portable-offline-20261105",
+      "offline": true,
+      "fixedSeedRestored": true,
+      "artifact": [
+        {
+          "path": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-offline-20261105\\build\\app\\outputs\\apk\\debug\\app-debug.apk",
+          "bytes": 12326295,
+          "sha256": "8855b31376943520c2ed462d2cd43e5f7abaf6e7de1f162183740867b1d1bdb6"
+        }
+      ],
+      "proof": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-offline-20261105\\temp\\native\\gradle-9af792b332274b3a96d738166deaf9c7\\proof.json",
+      "jobEmptyAndStreamsFlushed": true
+    }
+  ],
+  "freshInstanceWasAbsentBeforeBuild": true,
+  "normalCmdLauncherActuallyUsedForFreshOffline": true,
+  "gradleOfflineMode": true,
+  "physicalNetworkDisconnected": false,
+  "toolFilesVerifiedUnchanged": 12773,
+  "fixedToolExtraFiles": 0,
+  "toolchainManifestSha256": "1a65d99f14de6315708217d90d5638d0ea8befa85e7c6f7e57373998ef8b2572",
+  "dependencyManifestSha256": "3ae4316a8ae4da637005c93f49d77130d94c6e6d1de20e1698ad41b469770f51",
+  "fixedDependencyFiles": 817,
+  "fixedDependencyArchiveBytes": 142495024,
+  "debugKeyMetadata": [
+    {
+      "path": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-prepare-20261105\\android-home\\debug.keystore",
+      "bytes": 2618,
+      "metadataOnly": true,
+      "contentReadOrHashed": false
+    },
+    {
+      "path": "D:\\边城\\_开发缓存\\projects\\sshdaemon\\portable-offline-20261105\\android-home\\debug.keystore",
+      "bytes": 2618,
+      "metadataOnly": true,
+      "contentReadOrHashed": false
+    }
+  ],
+  "personalKeysReadOrHashed": false,
+  "phoneAccess": false,
+  "installedOrPublished": false,
+  "sourceWarnings": "Existing Java deprecated API warning only; application source unchanged",
+  "initialFailedAttempt": "build/failures/initial-agp-unicode-path-guard.json preserved with actual exit1/Job0/streams flushed",
+  "futureValidationDeferred": [
+    "Clean Windows",
+    "Physical network disconnection",
+    "Moved whole root/different drive"
+  ]
+}

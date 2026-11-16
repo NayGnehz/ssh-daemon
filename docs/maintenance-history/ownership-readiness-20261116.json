@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-11-16",
+  "projectId": "sshdaemon",
+  "scope": "Exact relocated history files only; entries/tools/products/data unchanged",
+  "originalFiles": [
+    {
+      "path": "docs/maintenance-history/20261116/sshdaemon-portable-build-delivery-20261105.json",
+      "sha256": "cb1d2ace5c00e34cd99f481eaa838e7f383e8fe447b6b3e3634da0fd0f65cee4",
+      "bytes": 2988
+    }
+  ],
+  "resolveEnvironment": "passed; calculated paths only",
+  "historicalScriptsExecuted": false,
+  "sharedReceipt": "_env/handoff/env-ownership-migration-20261116.json",
+  "liveProjectChat": "none in current routes; project-local handoff provided"
+}
