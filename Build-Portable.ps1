@@ -34,6 +34,8 @@ foreach($path in @($java,$cli,$agent,(Join-Path $sdk 'platforms\android-37.0\and
 function Complete-SshOwnedBuild {
     param([Parameter(Mandatory)]$Context,[Parameter(Mandatory)][string]$NativeRoot,[bool]$Succeeded)
     # Called only after the entire build/sign/validation body has returned.
+    # This entry generates no image set. Unrelated owners' preview trees are not ours.
+    # Any future owned image stage must finish under the outer workflow's image policy.
     Import-Module (Join-Path $Context.environmentRoot 'bin/PortableCache.psm1')
     $parent=Assert-PortablePlainPath (Join-Path $Context.instanceRoot 'temp/native')
     $current=Assert-PortablePlainPath ([IO.Path]::GetFullPath($NativeRoot))
@@ -68,7 +70,7 @@ function Complete-SshOwnedBuild {
         $closed=Test-OwnedNativeRootClosed $entries $path
         if(!$closed){if($path-ieq$current){$settled=$false};$retained++;continue}
         if($path-ieq$current -and !$Succeeded){
-            # Keep only this failure's bounded log tails; images/previews are not selected.
+            # Keep only this failure's bounded log tails; no owned image stage exists here.
             foreach($log in @($entries|Where-Object {!$_.PSIsContainer -and $_.Name-in@('stdout.log','stderr.log') -and $_.Length-gt65536})){
                 $stream=[IO.File]::Open($log.FullName,'Open','ReadWrite','None')
                 try{$tail=[byte[]]::new(65536);[void]$stream.Seek(-65536,'End');$stream.ReadExactly($tail);$stream.Position=0;$stream.Write($tail);$stream.SetLength($tail.Length);$stream.Flush($true)}finally{$stream.Dispose()}
