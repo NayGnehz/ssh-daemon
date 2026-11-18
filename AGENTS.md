@@ -1,16 +1,16 @@
 # SshDaemon maintenance
 
-Read the workspace root AGENTS.md first. This project owns only its source, registered cache instances and local `_releases/sshdaemon`; `_env` is read-only.
+Read [the Dev policy](../AGENTS.md) first. Directory ownership, shared access, release retention, parent workflow handoff and image lifecycle follow that policy. This file adds the SSH/SFTP project's entry points, resources and native finalization rules.
 
-- Current product line: Android SSH/SFTP application. Retain only the newest successful complete APK at `android-current/app-debug.apk`; development/test/daily/accepted are status, not separate retention classes.
-- Build-Portable.ps1 completes local publication through the existing `local-publication` Prepare/lease. Do not request shared-maintenance approval for normal builds or local latest-package replacement. Keep failed/incomplete staging in cache only while useful; failure cannot remove the current complete package.
-- Preserve current offline Gradle incremental state and matching dependencies. The superseded online preparation tree is no longer a recovery requirement; `_env` contains the fixed toolchain and offline seed.
+## Project entry points and safety
+
+- ProjectId is `sshdaemon`; the product is the Android SSH/SFTP application. `Build.cmd` / `Build-Portable.ps1` defaults to offline `assembleDebug` without a persistent Gradle daemon. Its complete APK is `_releases/sshdaemon/android-current/app-debug.apk` under the Dev root.
+- Local publication uses the existing `local-publication` Prepare/lease. Fixed tools and the offline Gradle seed come from the shared inventory; the existing instance retains matching Gradle dependencies and incremental compilation state. Current paths and usage are documented in [README](README.md).
 - Preserve upstream bootstrap resources, synthetic test keys and Git history. Do not inspect/hash personal keys or data, connect devices or use maintenance as permission to install a build.
-- PortableEnvironment.ps1 and LocalProductPublication.ps1 use synthetic cache fixtures; do not claim their success is an APK/device acceptance.
+- `tests/PortableEnvironment.ps1`, `tests/LocalProductPublication.ps1` and `tests/BuildFinalization.ps1` use synthetic fixtures; their success is not APK, device or physical-offline acceptance.
 
-## End-of-build cleanup (2026-11-17)
+## Native finalization
 
-- Complete all compilation, signing, validation, local selection and native consumers before cleanup. The original instance Prepare/lease stays held through terminal cleanup; never trim from a running tool step. Latest successful fixed product paths replace their predecessor without creating version piles; failed/incomplete builds never replace the current package.
-- After native Job=0 and drained/flushed proofs, remove only owned generated native log trees; retain bounded tails for the current failed run. Keep matching tool/dependency caches and compilation classes, signing handoffs and compatibility fixtures. Unknown or unproven native activity is deferred, never killed.
-- These build/validation/publication entries do not generate or display a temporary image set. Do not treat an unrelated owner's preview or source/business image as disposable build output, and do not add an image cleanup framework where no image pipeline exists.
-- If a session adds owned temporary screenshots/previews, verify an actually usable display while the outer workflow still needs them. After all outer/parent stages (including model viewing) and owned consumers finish, delete those temporary images and retire their empty image-cache identity before reporting completion. Retain after completion only for an explicit human request; current/latest names or "may view during the build" do not grant retention. KeepArtifacts/ParentRun is only an unfinished parent handoff, never indefinite retention. Do not claim that counts or a broken/local path prove successful display.
+- The original instance Prepare/lease remains held through terminal cleanup, after compilation, signing, validation, local selection and native consumers settle. Cleanup requires native `jobActive=0` and stdout/stderr drained plus outputs-flushed proofs. Unknown or unproven activity is deferred, never killed.
+- Remove only owned generated native log trees; retain bounded tails for the current failed run. Matching compilation classes, signing handoffs and synthetic compatibility fixtures remain subject to their real consumers.
+- The current build/validation/publication entries have no temporary-image producer. Do not add an image cleanup framework to them; any session-owned screenshots follow Dev policy section 6 within the actual outer workflow.
