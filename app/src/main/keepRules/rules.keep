@@ -19,22 +19,15 @@
 -dontwarn javax.security.auth.login.CredentialException
 -dontwarn javax.security.auth.login.FailedLoginException
 
-# ACRA pulls in com.google.auto.service (compile-time annotation processor)
-# which references JSR-269 processing APIs absent on Android. Not reachable at
-# runtime; silence the missing-class warnings so R8 doesn't fail the build.
--dontwarn com.google.auto.service.**
--dontwarn javax.annotation.processing.**
-
 # ---------------------------------------------------------------------------
 # Keep rules for libraries that load classes reflectively / via ServiceLoader.
 # Without these, R8 strips reachable-only-by-reflection code and the SSH/SFTP
 # server crashes at runtime (see git history: #127 disabled R8 for this reason).
-# Strategy: conservative/broad for MINA SSHD and BouncyCastle (heavy reflection),
-# precise elsewhere. Tighten later using the R8 Configuration Analyzer.
+# Retain the server-side provider and registration classes used at runtime.
 # ---------------------------------------------------------------------------
 
 # Attributes needed for reflection, generics, annotations, and readable
-# (retraceable) crash stack traces in ACRA reports.
+# stack traces that can be retraced with the mapping file.
 -keepattributes Signature, Exceptions, InnerClasses, EnclosingMethod,
                 RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations,
                 AnnotationDefault, *Annotation*
@@ -51,13 +44,13 @@
 -keepclassmembers class org.bouncycastle.** { public <init>(...); }
 -dontwarn org.bouncycastle.**
 
-# MINA SSHD: SecurityProviderRegistrars and named factories loaded by class name;
-# FileSystemProvider and SubsystemFactory are discovered via ServiceLoader.
--keep class org.apache.sshd.common.util.security.** { *; }
--keep class org.apache.sshd.common.file.root.RootedFileSystemProvider { *; }
+# MINA SSHD: preserve server/shared code needed by named factories and ServiceLoader.
 -keep class * extends java.nio.file.spi.FileSystemProvider { *; }
 -keep class * implements org.apache.sshd.server.subsystem.SubsystemFactory { *; }
--keep class org.apache.sshd.** { *; }
+-keep class org.apache.sshd.common.** { *; }
+-keep class org.apache.sshd.server.** { *; }
+-keep class org.apache.sshd.sftp.common.** { *; }
+-keep class org.apache.sshd.sftp.server.** { *; }
 -keepclassmembers class org.apache.sshd.** {
     public <init>(...);
     public static **[] values();
@@ -74,11 +67,3 @@
 -keep class org.apache.log4j.** { *; }
 -dontwarn org.slf4j.**
 -dontwarn org.apache.log4j.**
-
-# ACRA: the AAR ships consumer rules covering Plugin/enum/BuildConfig/
-# Configuration. These are belt-and-braces for the builders used directly in
-# SshDaemonApplication and the reflectively-read BuildConfig.
--keep class * implements org.acra.config.ConfigurationBuilderFactory { *; }
--keep class org.acra.config.*ConfigurationBuilder { *; }
--keep class com.sshdaemon.BuildConfig { *; }
--dontwarn org.acra.**

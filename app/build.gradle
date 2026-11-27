@@ -15,19 +15,15 @@ android {
         versionName libs.versions.versionName.get()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
-    }
-
-    buildFeatures {
-        buildConfig = true
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
     }
 
     buildTypes {
-        release {
-            // R8 shrinking + optimization + obfuscation. Keep/consumer rules that
-            // protect the reflective / ServiceLoader libraries (MINA SSHD,
-            // BouncyCastle, SLF4J/reload4j, ACRA) live in
-            // src/main/keepRules/*.keep (auto-discovered, AGP 9.3+).
-            // optimization.enable=true also auto-applies proguard-android-optimize.txt.
+        configureEach {
+            // Shrink both local and release APKs. Reflective SSH and crypto entry
+            // points are declared in src/main/keepRules.
             optimization {
                 enable = true
             }
@@ -64,15 +60,6 @@ android {
         }
     }
 
-    packaging {
-        resources {
-            // BouncyCastle jars each bundle META-INF/LICENSE.md and NOTICE.md,
-            // causing a merge collision. Pick the first; licenses are identical.
-            pickFirsts += "META-INF/LICENSE.md"
-            pickFirsts += "META-INF/NOTICE.md"
-        }
-    }
-
     bundle {
         language {
             // Preference migration reads every historical translation at runtime.
@@ -82,10 +69,6 @@ android {
 
     lint {
         baseline = file("lint-baseline.xml")
-        // BouncyCastle's bcpkix jar ships an empty checkServerTrusted; not our
-        // network code and unavoidable in the dependency. Disable rather than
-        // pin a version-specific jar path in the baseline.
-        disable += "TrustAllX509TrustManager"
         abortOnError = true
         warningsAsErrors = true
         checkDependencies = true
@@ -98,15 +81,17 @@ android {
 }
 
 dependencies {
-    api libs.android.material
+    implementation libs.android.material
+    implementation libs.androidx.annotation
+    constraints {
+        // Keep the already verified Kotlin runtime for the Android UI libraries.
+        implementation libs.kotlin.stdlib
+    }
 
     // SSH and crypto libraries using bundles
     implementation libs.bundles.sshd
     implementation libs.bundles.slf4j
-    implementation libs.bundles.crypto
-
-    // Crash reporting
-    implementation libs.bundles.acra
+    implementation libs.bouncycastle.jdk18on
 
     // Testing libraries using bundles
     testImplementation libs.bundles.junit.testing

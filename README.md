@@ -9,8 +9,6 @@ A simple  SSH/SFTP server for your Android phone.
 
 **WE DO NOT STORE ANY DATA OR MESSAGES YOU PROCESS WITH THE APPLICATION.  PERIOD.**
 
-When the app crashes, ACRA can open a draft email to the upstream maintainer. The report contains the stack trace, app version and Android version. You can review it in your email app before sending.
-
 ## Compilation
 
 For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream wrapper scripts and source-distributed bootstrap JAR are retained as project resources; the shared portable entry uses the pinned shared Gradle directly and does not execute that bootstrap.
@@ -49,6 +47,8 @@ A successful complete debug APK is moved to the latest local product under `_rel
 Double-click `Build.cmd`, or run it in a terminal. It locates the backed-up shared PowerShell, JDK, Android SDK and Gradle automatically. Android Studio and globally installed tools are not required. The execution-policy override applies only to that PowerShell process and changes no system policy.
 
 `Build.cmd` / `Build-Portable.ps1` defaults to `assembleDebug`, offline and without a persistent Gradle daemon. Pinned fixed dependencies are restored from `_env`. Outputs, Gradle/Android preferences, temporary debug signing and incremental state stay under `_cache/projects/sshdaemon/<instance>`.
+
+The local Debug APK uses R8 code and resource shrinking with the existing debug signing configuration. Native libraries, when present, are limited to `arm64-v8a`.
 
 The offline build first stages its APK under the cache. On success, the existing Prepare/lease coordinator serializes local publication through `local-publication` and moves the exact APK to `_releases/sshdaemon/android-current/app-debug.apk`, replacing the previous complete build. Development/test/daily/accepted labels describe status; every complete package is backed up in `_releases`, with only the latest Android package retained. This build does not connect a phone or use existing personal signing keys.
 

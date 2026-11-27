@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.apache.sshd.client.SshClient;
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,11 +27,14 @@ import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
+import org.apache.sshd.sftp.client.SftpClientFactory;
 
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 class SshDaemonTest {
 
@@ -161,11 +166,7 @@ class SshDaemonTest {
 
         @Test
         void advertisesOnlyPasswordAuthentication(@TempDir Path sftpRoot) throws Exception {
-            SshDaemon daemon = new SshDaemon("127.0.0.1", 2222, "user", "pass",
-                    sftpRoot.toString(), hostKeyProvider);
-            Field serverField = SshDaemon.class.getDeclaredField("sshd");
-            serverField.setAccessible(true);
-            SshServer server = (SshServer) serverField.get(daemon);
+            SshServer server = configuredServer(sftpRoot);
 
             assertEquals(List.of(UserAuthPasswordFactory.INSTANCE), server.getUserAuthFactories());
             assertSame(RejectAllPublickeyAuthenticator.INSTANCE, server.getPublickeyAuthenticator());
@@ -173,6 +174,42 @@ class SshDaemonTest {
             assertFalse(server.getPasswordAuthenticator().authenticate("user", "wrong", null));
             assertSame(hostKeyProvider, server.getKeyPairProvider());
             assertFalse(Files.exists(sftpRoot.resolve("SshDaemon")));
+        }
+
+        @Test
+        void passwordLoginSupportsSftpWithTheStoredHostKey(@TempDir Path sftpRoot) throws Exception {
+            var expectedHostKey = hostKeyProvider.loadKeys(null).get(0).getPublic();
+            try (var server = configuredServer(sftpRoot);
+                 var client = SshClient.setUpDefaultClient()) {
+                server.setPort(0);
+                server.start();
+                client.setServerKeyVerifier((session, address, key) ->
+                        KeyUtils.compareKeys(expectedHostKey, key));
+                client.start();
+                try (var session = client.connect("user", "127.0.0.1", server.getPort())
+                        .verify(5, TimeUnit.SECONDS).getSession()) {
+                    session.addPasswordIdentity("pass");
+                    session.auth().verify(5, TimeUnit.SECONDS);
+                    try (var sftp = SftpClientFactory.instance().createSftpClient(session)) {
+                        try (var output = sftp.write("probe.txt")) {
+                            output.write("sftp round trip".getBytes(StandardCharsets.UTF_8));
+                        }
+                        try (var input = sftp.read("probe.txt")) {
+                            assertEquals("sftp round trip", new String(input.readAllBytes(), StandardCharsets.UTF_8));
+                        }
+                    }
+                }
+            }
+            var reloadedKeys = new SimpleGeneratorHostKeyProvider(hostKeyProvider.getPath());
+            assertTrue(KeyUtils.compareKeys(expectedHostKey, reloadedKeys.loadKeys(null).get(0).getPublic()));
+        }
+
+        private SshServer configuredServer(Path sftpRoot) throws ReflectiveOperationException {
+            var daemon = new SshDaemon("127.0.0.1", 2222, "user", "pass",
+                    sftpRoot.toString(), hostKeyProvider);
+            Field serverField = SshDaemon.class.getDeclaredField("sshd");
+            serverField.setAccessible(true);
+            return (SshServer) serverField.get(daemon);
         }
 
         @Test
