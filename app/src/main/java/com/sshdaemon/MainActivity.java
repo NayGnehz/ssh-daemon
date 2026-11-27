@@ -3,15 +3,7 @@ package com.sshdaemon;
 import static android.text.TextUtils.TruncateAt.END;
 import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
 import static com.sshdaemon.sshd.SshDaemon.AUTHORIZED_KEY_PATH;
-import static com.sshdaemon.sshd.SshDaemon.INTERFACE;
 import static com.sshdaemon.sshd.SshDaemon.NOTIFICATION_ID;
-import static com.sshdaemon.sshd.SshDaemon.PASSWORD;
-import static com.sshdaemon.sshd.SshDaemon.PASSWORD_AUTH_ENABLED;
-import static com.sshdaemon.sshd.SshDaemon.PORT;
-import static com.sshdaemon.sshd.SshDaemon.PUBLIC_KEY_AUTH_ENABLED;
-import static com.sshdaemon.sshd.SshDaemon.READ_ONLY;
-import static com.sshdaemon.sshd.SshDaemon.SFTP_ROOT_PATH;
-import static com.sshdaemon.sshd.SshDaemon.USER;
 import static com.sshdaemon.sshd.SshDaemon.getFingerPrints;
 import static com.sshdaemon.sshd.SshDaemon.publicKeyAuthenticationExists;
 import static com.sshdaemon.sshd.SshPassword.getRandomString;
@@ -41,6 +33,7 @@ import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -97,6 +90,7 @@ public class MainActivity extends AppCompatActivity {
         final SwitchMaterial publicKeyAuthenticationEnabled;
         final SwitchMaterial autoRandomPasswordEnabled;
         final SwitchMaterial readonly;
+        final SwitchMaterial keepScreenOn;
         final ImageView keyBasedAuthentication;
         final FloatingActionButton startStopAction;
         final androidx.cardview.widget.CardView serverStatusCard;
@@ -116,6 +110,7 @@ public class MainActivity extends AppCompatActivity {
             publicKeyAuthenticationEnabled = activity.findViewById(R.id.public_key_authentication_enabled);
             autoRandomPasswordEnabled = activity.findViewById(R.id.auto_random_password_enabled);
             readonly = activity.findViewById(R.id.readonly_switch);
+            keepScreenOn = activity.findViewById(R.id.keep_screen_on_switch);
             keyBasedAuthentication = activity.findViewById(R.id.key_based_authentication);
             startStopAction = activity.findViewById(R.id.start_stop_action);
             serverStatusCard = activity.findViewById(R.id.server_status_card);
@@ -145,6 +140,7 @@ public class MainActivity extends AppCompatActivity {
         views.autoRandomPasswordEnabled.setEnabled(enable);
         views.publicKeyAuthenticationEnabled.setEnabled(enable);
         views.readonly.setEnabled(enable);
+        views.keepScreenOn.setEnabled(enable);
     }
 
     private void configureSpinnerVisibility() {
@@ -309,7 +305,8 @@ public class MainActivity extends AppCompatActivity {
                 serviceParameters.passwordAuthEnabled,
                 serviceParameters.readOnly,
                 serviceParameters.publicKeyAuthEnabled,
-                serviceParameters.autoRandomPasswordEnabled
+                serviceParameters.autoRandomPasswordEnabled,
+                views.keepScreenOn.isChecked()
         );
     }
 
@@ -344,6 +341,7 @@ public class MainActivity extends AppCompatActivity {
         views.publicKeyAuthenticationEnabled.setChecked(preferences.isPublicKeyAuthenticationEnabled());
         views.autoRandomPasswordEnabled.setChecked(preferences.isAutoRandomPasswordEnabled());
         views.readonly.setChecked(preferences.isReadOnly());
+        views.keepScreenOn.setChecked(preferences.isKeepScreenOn());
     }
 
     private void restoreSftpPath() {
@@ -418,6 +416,22 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateViews() {
         enableViews(!isStarted());
+        applyKeepScreenOn();
+    }
+
+    /**
+     * Keeps the screen awake while the SSH/SFTP server is running and the user has
+     * opted in. This prevents the device from locking mid-transfer, which on many
+     * devices drops Wi-Fi into power-save mode and tanks throughput. The flag is a
+     * window attribute (no permission required) and is cleared automatically once
+     * the server stops or the toggle is turned off.
+     */
+    private void applyKeepScreenOn() {
+        if (isStarted() && views.keepScreenOn.isChecked()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
     }
 
     // Utility Methods
@@ -643,9 +657,7 @@ public class MainActivity extends AppCompatActivity {
         enableViews(false);
         setFingerPrints(getFingerPrints());
 
-        startService(Integer.parseInt(serviceParams.port), serviceParams.user, serviceParams.password,
-                serviceParams.sftpRootPath, serviceParams.passwordAuthEnabled,
-                serviceParams.publicKeyAuthEnabled, serviceParams.readOnly);
+        startSshDaemon();
     }
 
     private boolean hasUsableCredentials(ServiceParameters serviceParameters) {
@@ -679,20 +691,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // Service Management
-    public void startService(int port, String user, String password, String sftpRootPath,
-                             boolean passwordAuthenticationEnabled,
-                             boolean publicKeyAuthenticationEnabled, boolean readOnly) {
-        var sshDaemonIntent = new Intent(this, SshDaemon.class);
-        sshDaemonIntent.putExtra(INTERFACE, selectedInterface);
-        sshDaemonIntent.putExtra(PORT, port);
-        sshDaemonIntent.putExtra(USER, user);
-        sshDaemonIntent.putExtra(PASSWORD, password);
-        sshDaemonIntent.putExtra(SFTP_ROOT_PATH, sftpRootPath);
-        sshDaemonIntent.putExtra(PASSWORD_AUTH_ENABLED, passwordAuthenticationEnabled);
-        sshDaemonIntent.putExtra(PUBLIC_KEY_AUTH_ENABLED, publicKeyAuthenticationEnabled);
-        sshDaemonIntent.putExtra(READ_ONLY, readOnly);
-
-        ContextCompat.startForegroundService(this, sshDaemonIntent);
+    private void startSshDaemon() {
+        // Configuration is persisted via storeValues() before this call; the service
+        // reads it from preferences, so the intent is only a start trigger.
+        ContextCompat.startForegroundService(this, new Intent(this, SshDaemon.class));
     }
 
     public void stopService() {

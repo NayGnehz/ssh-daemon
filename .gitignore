@@ -36,3 +36,5 @@
 /tools/
 /.local/
 /.private/
+.claude
+.serena

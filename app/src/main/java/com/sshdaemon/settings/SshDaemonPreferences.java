@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  *
  * <p>The original implementation used translated string values as preference keys. This class
  * keeps the existing preference file, migrates every supported translation once, and exposes
- * stable ASCII keys to both the activity and the quick-settings tile.</p>
+ * stable ASCII keys to the activity, quick-settings tile and service.</p>
  */
 public final class SshDaemonPreferences {
 
@@ -34,6 +34,7 @@ public final class SshDaemonPreferences {
     public static final String KEY_SFTP_ROOT_PATH = "sshdaemon.sftp_root_path";
     public static final String KEY_PASSWORD_AUTH_ENABLED = "sshdaemon.password_auth_enabled";
     public static final String KEY_READ_ONLY = "sshdaemon.read_only";
+    public static final String KEY_KEEP_SCREEN_ON = "sshdaemon.keep_screen_on";
     public static final String KEY_PUBLIC_KEY_AUTH_ENABLED = "sshdaemon.public_key_auth_enabled";
     public static final String KEY_AUTO_RANDOM_PASSWORD_ENABLED =
             "sshdaemon.auto_random_password_enabled";
@@ -106,6 +107,10 @@ public final class SshDaemonPreferences {
         return preferences.getBoolean(KEY_READ_ONLY, false);
     }
 
+    public boolean isKeepScreenOn() {
+        return preferences.getBoolean(KEY_KEEP_SCREEN_ON, false);
+    }
+
     public boolean isPublicKeyAuthenticationEnabled() {
         return preferences.getBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, true);
     }
@@ -160,7 +165,8 @@ public final class SshDaemonPreferences {
                      boolean passwordAuthenticationEnabled,
                      boolean readOnly,
                      boolean publicKeyAuthenticationEnabled,
-                     boolean autoRandomPasswordEnabled) {
+                     boolean autoRandomPasswordEnabled,
+                     boolean keepScreenOn) {
         preferences.edit()
                 .putString(KEY_NETWORK_INTERFACE, networkInterface)
                 .putString(KEY_PORT, Objects.requireNonNull(port))
@@ -171,6 +177,7 @@ public final class SshDaemonPreferences {
                 .putBoolean(KEY_READ_ONLY, readOnly)
                 .putBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, publicKeyAuthenticationEnabled)
                 .putBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, autoRandomPasswordEnabled)
+                .putBoolean(KEY_KEEP_SCREEN_ON, keepScreenOn)
                 .apply();
     }
 
@@ -197,7 +204,8 @@ public final class SshDaemonPreferences {
                 localizedContext.getString(R.string.default_password_value),
                 localizedContext.getString(R.string.sftp_root_path),
                 localizedContext.getString(R.string.password_authentication_enabled),
-                localizedContext.getString(R.string.read_only)
+                localizedContext.getString(R.string.read_only),
+                localizedContext.getString(R.string.keep_screen_on)
         );
         if (seen.add(keys.asList())) {
             result.add(keys);
@@ -226,11 +234,14 @@ public final class SshDaemonPreferences {
 
     static Map<String, Object> migrationUpdates(Map<String, ?> stored,
                                                 List<LegacyKeys> legacyKeys) {
+        Map<String, Object> updates = new LinkedHashMap<>();
+        // Upstream introduced this setting after the fork's original migration.
+        migrateBoolean(stored, updates, KEY_KEEP_SCREEN_ON,
+                legacyKeys.stream().map(keys -> keys.keepScreenOn).collect(Collectors.toList()));
         if (Boolean.TRUE.equals(stored.get(KEY_STABLE_KEYS_MIGRATED))) {
-            return Map.of();
+            return updates;
         }
 
-        Map<String, Object> updates = new LinkedHashMap<>();
         migrateString(stored, updates, KEY_NETWORK_INTERFACE,
                 legacyKeys.stream().map(keys -> keys.networkInterface).collect(Collectors.toList()));
         migrateString(stored, updates, KEY_PORT,
@@ -289,6 +300,7 @@ public final class SshDaemonPreferences {
         private final String sftpRootPath;
         private final String passwordAuthenticationEnabled;
         private final String readOnly;
+        private final String keepScreenOn;
 
         LegacyKeys(String networkInterface,
                    String port,
@@ -296,7 +308,8 @@ public final class SshDaemonPreferences {
                    String password,
                    String sftpRootPath,
                    String passwordAuthenticationEnabled,
-                   String readOnly) {
+                   String readOnly,
+                   String keepScreenOn) {
             this.networkInterface = networkInterface;
             this.port = port;
             this.user = user;
@@ -304,6 +317,7 @@ public final class SshDaemonPreferences {
             this.sftpRootPath = sftpRootPath;
             this.passwordAuthenticationEnabled = passwordAuthenticationEnabled;
             this.readOnly = readOnly;
+            this.keepScreenOn = keepScreenOn;
         }
 
         private List<String> asList() {
@@ -314,7 +328,8 @@ public final class SshDaemonPreferences {
                     password,
                     sftpRootPath,
                     passwordAuthenticationEnabled,
-                    readOnly
+                    readOnly,
+                    keepScreenOn
             );
         }
     }

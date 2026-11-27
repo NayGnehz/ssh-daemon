@@ -13,6 +13,9 @@ $entry=Join-Path $ancestor.FullName '_env\bin\Invoke-Portable.ps1'
 $context=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
 Import-Module (Join-Path $context.environmentRoot 'bin\PortableCache.psm1') -Force
 $lock=Get-Content -LiteralPath (Join-Path $sourceRoot 'portable-build.lock.json') -Raw|ConvertFrom-Json
+if(!$PrepareOffline -and (!$lock.offlineSeedManifest -or !$lock.offlineSeedManifestSha256)){
+ throw 'A fixed offline dependency seed for this source version is pending shared maintenance. -PrepareOffline explicitly resolves project dependencies online.'
+}
 function Get-PinnedSharedChild([string]$Relative){
  if([IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)'){throw 'Invalid shared relative path'}
  $full=[IO.Path]::GetFullPath((Join-Path $context.environmentRoot $Relative))
@@ -114,7 +117,6 @@ $callback={
   foreach($name in $overrides.Keys){$saved[$name]=@{present=(Test-Path -LiteralPath ('Env:'+$name));value=[Environment]::GetEnvironmentVariable($name,'Process')};if($null -eq $overrides[$name]){Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue}else{[Environment]::SetEnvironmentVariable($name,$overrides[$name],'Process')}}
   $seedRestored=$false
   if(!$PrepareOffline){
-   if(!$lock.offlineSeedManifestSha256){throw 'Fixed offline dependencies have not been prepared. Ask shared maintenance to publish the pinned offline closure. -PrepareOffline is an explicit local acquisition step only; it does not authorize writing _env.'}
    $seedPath=& $getPinnedSharedChild $lock.offlineSeedManifest
    if((Get-FileHash -LiteralPath $seedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.offlineSeedManifestSha256){throw 'Offline dependency manifest changed'}
    $seed=Get-Content -LiteralPath $seedPath -Raw|ConvertFrom-Json

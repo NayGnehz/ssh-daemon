@@ -3,10 +3,10 @@
   "toolchainManifest": "manifests/android-toolchain-v1.json",
   "toolchainSha256": "1a65d99f14de6315708217d90d5638d0ea8befa85e7c6f7e57373998ef8b2572",
   "processHelperSha256": "ae4a1fa4f150ca934938e5bc8565cfd6969d968b8068e3ae89d6fea1cddbd8c0",
-  "offlineSeedManifest": "manifests/sshdaemon-offline-v1.json",
-  "offlineSeedManifestSha256": "3ae4316a8ae4da637005c93f49d77130d94c6e6d1de20e1698ad41b469770f51",
+  "offlineSeedManifest": null,
+  "offlineSeedManifestSha256": null,
   "gradle": "9.7.0",
-  "androidGradlePlugin": "9.3.1",
+  "androidGradlePlugin": "9.5.2",
   "compileSdk": "37",
-  "scope": "Existing assembleDebug build; no app source/version changes"
+  "scope": "SshDaemon 2.1.49. Gradle 9.7.0 is available for explicit online preparation; the updated offline dependency seed is pending."
 }

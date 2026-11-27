@@ -25,7 +25,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.wifi.WifiManager;
-import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.service.quicksettings.TileService;
@@ -35,6 +34,7 @@ import androidx.core.app.NotificationCompat;
 
 import com.sshdaemon.MainActivity;
 import com.sshdaemon.R;
+import com.sshdaemon.settings.SshDaemonPreferences;
 
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
 import org.apache.sshd.common.util.security.SecurityUtils;
@@ -65,17 +65,8 @@ public class SshDaemon extends Service {
     public static final String AUTHORIZED_KEY_PATH = "SshDaemon/authorized_keys";
     public static final String CHANNEL_ID = "SshDaemonServiceChannel";
     public static final String SSH_DAEMON = "SshDaemon";
-    public static final String INTERFACE = "interface";
-    public static final String PORT = "port";
-    public static final String USER = "user";
-    public static final String PASSWORD = "password";
-    public static final String SFTP_ROOT_PATH = "sftpRootPath";
-    public static final String PASSWORD_AUTH_ENABLED = "passwordAuthenticationEnabled";
-    public static final String PUBLIC_KEY_AUTH_ENABLED = "publicKeyAuthenticationEnabled";
-    public static final String READ_ONLY = "readOnly";
     private static final Logger logger = getLogger();
     private static final int THREAD_POOL_SIZE = 10;
-    private static final int DEFAULT_PORT = 8022;
 
     private static volatile boolean isServiceRunning = false;
 
@@ -262,7 +253,12 @@ public class SshDaemon extends Service {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+
+        // The intent is only a trigger; all configuration is read from the
+        // persisted preferences below. When the OS recreates a START_STICKY
+        // service after the process was killed it re-delivers a null intent,
+        // which is why we must not rely on any intent extras here.
 
         var notificationIntent = new Intent(getApplicationContext(), MainActivity.class);
         var pendingIntent = PendingIntent.getActivity(getApplicationContext(),
@@ -281,17 +277,12 @@ public class SshDaemon extends Service {
             var notification = createNotification(SSH_DAEMON, pendingIntent);
             startForeground(NOTIFICATION_ID, notification);
 
-            var interfaceName = intent.getStringExtra(INTERFACE);
-            var port = intent.getIntExtra(PORT, DEFAULT_PORT);
-            var user = requireNonNull(intent.getStringExtra(USER), "User must not be null");
-            var password = requireNonNull(intent.getStringExtra(PASSWORD), "Password must not be null");
-            var sftpRootPath = requireNonNull(intent.getStringExtra(SFTP_ROOT_PATH),
-                    "SFTP root path must not be null");
-            var passwordAuthEnabled = intent.getBooleanExtra(PASSWORD_AUTH_ENABLED, true);
-            var publicKeyAuthEnabled = intent.getBooleanExtra(PUBLIC_KEY_AUTH_ENABLED, true);
-            var readOnly = intent.getBooleanExtra(READ_ONLY, false);
-            init(interfaceName, port, user, password, sftpRootPath, passwordAuthEnabled,
-                    publicKeyAuthEnabled, readOnly, getRootPath());
+            var preferences = SshDaemonPreferences.open(this);
+            int port = getConfiguredPort(preferences);
+            init(preferences.getNetworkInterface(), port, preferences.getUser(),
+                    preferences.getPassword(), preferences.getSftpRootPath(),
+                    preferences.isPasswordAuthenticationEnabled(),
+                    preferences.isPublicKeyAuthenticationEnabled(), preferences.isReadOnly(), getRootPath());
             sshd.start();
             isServiceRunning = true;
             sendBroadcast(new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName()));
@@ -303,12 +294,20 @@ public class SshDaemon extends Service {
             logger.error("Failed to start SSH daemon", e);
             updateNotification("Failed to start SSH Server: " + e.getMessage(), pendingIntent);
             stopSelf();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | IllegalStateException e) {
             logger.error("Invalid configuration", e);
             updateNotification("Invalid configuration: " + e.getMessage(), pendingIntent);
             stopSelf();
         }
         return START_STICKY;
+    }
+
+    private static int getConfiguredPort(SshDaemonPreferences preferences) {
+        try {
+            return Integer.parseInt(preferences.getPort());
+        } catch (NumberFormatException e) {
+            return Integer.parseInt(SshDaemonPreferences.DEFAULT_PORT);
+        }
     }
 
     private void updateNotification(String status, PendingIntent pendingIntent) {
@@ -324,9 +323,12 @@ public class SshDaemon extends Service {
             wakeLock.acquire(Long.MAX_VALUE);
         }
 
+        // Use HIGH_PERF rather than LOW_LATENCY: for an SSH/SFTP server throughput
+        // matters more than latency, and LOW_LATENCY caps aggregation/rate on some
+        // Wi-Fi chipsets (e.g. Pixel 10), degrading transfer performance.
         WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "SshDaemon:WifiLock");
+        if (!isNull(wifiManager)) {
+            wifiLock = wifiManager.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SshDaemon:WifiLock");
         }
         if (!isNull(wifiLock)) {
             wifiLock.acquire();

@@ -17,10 +17,20 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
         release {
-            minifyEnabled = false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // R8 shrinking + optimization + obfuscation. Keep/consumer rules that
+            // protect the reflective / ServiceLoader libraries (MINA SSHD,
+            // BouncyCastle, SLF4J/reload4j, ACRA) live in
+            // src/main/keepRules/*.keep (auto-discovered, AGP 9.3+).
+            // optimization.enable=true also auto-applies proguard-android-optimize.txt.
+            optimization {
+                enable = true
+            }
         }
     }
     packagingOptions {
@@ -94,6 +104,9 @@ dependencies {
     implementation libs.bundles.sshd
     implementation libs.bundles.slf4j
     implementation libs.bundles.crypto
+
+    // Crash reporting
+    implementation libs.bundles.acra
 
     // Testing libraries using bundles
     testImplementation libs.bundles.junit.testing

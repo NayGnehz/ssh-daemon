@@ -1,14 +1,6 @@
 package com.sshdaemon.sshd;
 
 import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
-import static com.sshdaemon.sshd.SshDaemon.INTERFACE;
-import static com.sshdaemon.sshd.SshDaemon.PASSWORD;
-import static com.sshdaemon.sshd.SshDaemon.PASSWORD_AUTH_ENABLED;
-import static com.sshdaemon.sshd.SshDaemon.PORT;
-import static com.sshdaemon.sshd.SshDaemon.PUBLIC_KEY_AUTH_ENABLED;
-import static com.sshdaemon.sshd.SshDaemon.READ_ONLY;
-import static com.sshdaemon.sshd.SshDaemon.SFTP_ROOT_PATH;
-import static com.sshdaemon.sshd.SshDaemon.USER;
 import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
 import static com.sshdaemon.util.ExternalStorage.getRootPath;
 
@@ -113,32 +105,12 @@ public class SshDaemonTileService extends TileService {
             return;
         }
 
-        String selectedInterface = preferences.getNetworkInterface();
-        String portStr = preferences.getPort(getString(R.string.default_port_value));
-        String user = preferences.getUser(getString(R.string.default_user_value));
-        String sftpRootPath = preferences.getSftpRootPath();
-        boolean readOnly = preferences.isReadOnly();
-
-        int port;
-        try {
-            port = Integer.parseInt(portStr);
-        } catch (NumberFormatException e) {
-            port = 8022;
-        }
-
-        Intent intent = new Intent(this, SshDaemon.class);
-        intent.putExtra(INTERFACE, selectedInterface);
-        intent.putExtra(PORT, port);
-        intent.putExtra(USER, user);
-        intent.putExtra(PASSWORD, password != null ? password : "");
-        intent.putExtra(SFTP_ROOT_PATH, sftpRootPath);
-        intent.putExtra(PASSWORD_AUTH_ENABLED, passwordAuthEnabled);
-        intent.putExtra(PUBLIC_KEY_AUTH_ENABLED, publicKeyAuthEnabled);
-        intent.putExtra(READ_ONLY, readOnly);
-
-        ContextCompat.startForegroundService(this, intent);
+        // The service reads its configuration from preferences; the intent is only a
+        // start trigger.
+        ContextCompat.startForegroundService(this, new Intent(this, SshDaemon.class));
     }
 
+    @SuppressWarnings("deprecation")
     private void openMainActivity() {
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

@@ -9,6 +9,8 @@ A simple  SSH/SFTP server for your Android phone.
 
 **WE DO NOT STORE ANY DATA OR MESSAGES YOU PROCESS WITH THE APPLICATION.  PERIOD.**
 
+When the app crashes, ACRA can open a draft email to the upstream maintainer. The report contains the stack trace, app version and Android version. You can review it in your email app before sending.
+
 ## Compilation
 
 For the shared portable workspace, run `Build.cmd`; see the shared workspace section below. The upstream wrapper scripts and source-distributed bootstrap JAR are retained as project resources; the shared portable entry uses the pinned shared Gradle directly and does not execute that bootstrap.
@@ -48,9 +50,11 @@ Double-click `Build.cmd`, or run it in a terminal. It locates the backed-up shar
 
 `Build.cmd` / `Build-Portable.ps1` defaults to `assembleDebug`, offline and without a persistent Gradle daemon. Pinned fixed dependencies are restored from `_env`. Outputs, Gradle/Android preferences, temporary debug signing and incremental state stay under `_cache/projects/sshdaemon/<instance>`.
 
-The build first stages its APK under the cache. On success, the existing Prepare/lease coordinator serializes local publication through `local-publication` and moves the exact APK to `_releases/sshdaemon/android-current/app-debug.apk`, replacing the previous complete build. Development/test/daily/accepted labels describe status; every complete package is backed up in `_releases`, with only the latest Android package retained. This build does not connect a phone or use existing personal signing keys. Application source, version and behavior are unchanged.
+The build first stages its APK under the cache. On success, the existing Prepare/lease coordinator serializes local publication through `local-publication` and moves the exact APK to `_releases/sshdaemon/android-current/app-debug.apk`, replacing the previous complete build. Development/test/daily/accepted labels describe status; every complete package is backed up in `_releases`, with only the latest Android package retained. This build does not connect a phone or use existing personal signing keys.
 
 `portable-build.lock.json` pins the shared toolchain, process helper and offline-dependency manifest. Missing or mismatched fixed packages produce an error; there is no global fallback or automatic network download. `-InstanceId` selects an independent cache. `-PrepareOffline` explicitly prepares dependencies online in this project cache only. Publishing or changing the shared offline closure belongs to shared maintenance. Normal builds remain offline; ordinary successful builds and cache reuse need no maintenance report.
+
+The 2.1.49 source update requires a refreshed offline dependency seed for AGP 9.5.2 and its new app dependencies. Until the seed is registered, `Build.cmd` stops with a missing-seed error. The independent upstream wrapper targets Gradle 9.9.2. The portable entry retains the installed Gradle 9.7.0 for explicit online dependency preparation.
 
 The entry locates `_env` through its ancestors and directs both root and module outputs to the selected cache instance via `PORTABLE_BUILD_ROOT`. Gradle's workspace fallback is `_cache/projects/sshdaemon/main/build`. Managed directory names use ASCII English. Owned subprocesses run in the shared helper's Windows Job and settle completely before releasing the instance lease.
 
