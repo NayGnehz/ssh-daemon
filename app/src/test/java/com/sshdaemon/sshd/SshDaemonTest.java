@@ -2,7 +2,6 @@ package com.sshdaemon.sshd;
 
 import static com.sshdaemon.sshd.SshDaemon.getFingerPrints;
 import static com.sshdaemon.sshd.SshDaemon.isRunning;
-import static com.sshdaemon.sshd.SshDaemon.publicKeyAuthenticationExists;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -23,15 +22,24 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.sshd.server.SshServer;
+import org.apache.sshd.server.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
+import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 class SshDaemonTest {
 
+    @TempDir
+    Path hostKeyDirectory;
+    private SimpleGeneratorHostKeyProvider hostKeyProvider;
+
     @BeforeEach
     void setUp() {
+        hostKeyProvider = new SimpleGeneratorHostKeyProvider(hostKeyDirectory.resolve("host-key"));
         // Reset the static isServiceRunning flag before each test
         resetServiceRunningFlag();
     }
@@ -113,17 +121,18 @@ class SshDaemonTest {
         @Test
         @DisplayName("Should load fingerprints successfully")
         void testLoadKeys() {
-            var fingerPrints = getFingerPrints();
+            var fingerPrints = getFingerPrints(hostKeyProvider);
             assertThat(fingerPrints.containsKey(SshFingerprint.DIGESTS.MD5), Matchers.is(true));
             assertThat(fingerPrints.containsKey(SshFingerprint.DIGESTS.SHA256), Matchers.is(true));
             assertThat(fingerPrints.get(SshFingerprint.DIGESTS.MD5), is(not(nullValue())));
             assertThat(fingerPrints.get(SshFingerprint.DIGESTS.SHA256), is(not(nullValue())));
+            assertTrue(Files.isRegularFile(hostKeyDirectory.resolve("host-key")));
         }
 
         @Test
         @DisplayName("Should return non-null fingerprints map")
         void testFingerprintsNotNull() {
-            var fingerPrints = getFingerPrints();
+            var fingerPrints = getFingerPrints(hostKeyProvider);
             assertNotNull(fingerPrints, "Fingerprints map should not be null");
         }
 
@@ -132,12 +141,12 @@ class SshDaemonTest {
         void testFingerprintsWithServiceState() {
             // Test when service is not running
             setServiceRunningFlag(false);
-            var fingerprintsWhenStopped = getFingerPrints();
+            var fingerprintsWhenStopped = getFingerPrints(hostKeyProvider);
             assertNotNull(fingerprintsWhenStopped, "Fingerprints should be available when service is stopped");
 
             // Test when service is running
             setServiceRunningFlag(true);
-            var fingerprintsWhenRunning = getFingerPrints();
+            var fingerprintsWhenRunning = getFingerPrints(hostKeyProvider);
             assertNotNull(fingerprintsWhenRunning, "Fingerprints should be available when service is running");
 
             // Fingerprints should be the same regardless of service state
@@ -147,51 +156,29 @@ class SshDaemonTest {
     }
 
     @Nested
-    @DisplayName("Public Key Authentication Tests")
-    class PublicKeyAuthTests {
+    @DisplayName("Password Authentication Tests")
+    class PasswordAuthTests {
 
         @Test
-        @DisplayName("Should explicitly reject public keys when the feature is disabled")
-        void testDisabledPublicKeyAuthenticationUsesRejectAll(@TempDir Path tempDir) throws Exception {
-            SshDaemon daemon = new SshDaemon(
-                    "127.0.0.1", 2222, "user", "pass", tempDir.toString(),
-                    true, false, false, tempDir.toString()
-            );
+        void advertisesOnlyPasswordAuthentication(@TempDir Path sftpRoot) throws Exception {
+            SshDaemon daemon = new SshDaemon("127.0.0.1", 2222, "user", "pass",
+                    sftpRoot.toString(), hostKeyProvider);
             Field serverField = SshDaemon.class.getDeclaredField("sshd");
             serverField.setAccessible(true);
             SshServer server = (SshServer) serverField.get(daemon);
 
-            assertSame(
-                    RejectAllPublickeyAuthenticator.INSTANCE,
-                    server.getPublickeyAuthenticator()
-            );
+            assertEquals(List.of(UserAuthPasswordFactory.INSTANCE), server.getUserAuthFactories());
+            assertSame(RejectAllPublickeyAuthenticator.INSTANCE, server.getPublickeyAuthenticator());
+            assertTrue(server.getPasswordAuthenticator().authenticate("user", "pass", null));
+            assertFalse(server.getPasswordAuthenticator().authenticate("user", "wrong", null));
+            assertSame(hostKeyProvider, server.getKeyPairProvider());
+            assertFalse(Files.exists(sftpRoot.resolve("SshDaemon")));
         }
 
         @Test
-        @DisplayName("Should handle public key authentication check")
-        void testPublicKeyAuthenticationExists() {
-            // This test will depend on the actual file system state
-            // Just ensure it doesn't throw an exception
-            assertDoesNotThrow(() -> publicKeyAuthenticationExists(),
-                    "Public key authentication check should not throw exception");
-        }
-
-        @Test
-        @DisplayName("Should return boolean for public key authentication")
-        void testPublicKeyAuthenticationReturnsBoolean() {
-            boolean result = publicKeyAuthenticationExists();
-            // Should return either true or false, not throw exception
-            assertTrue(result == true || result == false,
-                    "Public key authentication should return boolean");
-        }
-
-        @Test
-        @DisplayName("Should be consistent across multiple calls")
-        void testPublicKeyAuthenticationConsistency() {
-            boolean result1 = publicKeyAuthenticationExists();
-            boolean result2 = publicKeyAuthenticationExists();
-            assertEquals(result1, result2,
-                    "Public key authentication result should be consistent");
+        void anEmptyPasswordPreventsStartup(@TempDir Path sftpRoot) {
+            assertThrows(IllegalArgumentException.class, () -> new SshDaemon("127.0.0.1",
+                    2222, "user", "", sftpRoot.toString(), hostKeyProvider));
         }
     }
 
@@ -211,28 +198,24 @@ class SshDaemonTest {
         void testPortValidation(@TempDir Path tempDir) {
             // Test valid ports
             assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 1024, "user", "pass",
-                            tempDir.toString(), true, true, false, tempDir.toString()),
+                            tempDir.toString(), hostKeyProvider),
                     "Port 1024 should be valid");
             assertDoesNotThrow(() -> new SshDaemon("127.0.0.1", 65535, "user", "pass",
-                            tempDir.toString(), true, true, false, tempDir.toString()),
+                            tempDir.toString(), hostKeyProvider),
                     "Port 65535 should be valid");
 
             // Test invalid ports
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 1023, "user", "pass", tempDir.toString(),
-                            true, true, false, tempDir.toString()),
+                    () -> new SshDaemon("127.0.0.1", 1023, "user", "pass", tempDir.toString(), hostKeyProvider),
                     "Port 1023 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 65536, "user", "pass", tempDir.toString(),
-                            true, true, false, tempDir.toString()),
+                    () -> new SshDaemon("127.0.0.1", 65536, "user", "pass", tempDir.toString(), hostKeyProvider),
                     "Port 65536 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 0, "user", "pass", tempDir.toString(),
-                            true, true, false, tempDir.toString()),
+                    () -> new SshDaemon("127.0.0.1", 0, "user", "pass", tempDir.toString(), hostKeyProvider),
                     "Port 0 should be invalid");
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", -1, "user", "pass", tempDir.toString(),
-                            true, true, false, tempDir.toString()),
+                    () -> new SshDaemon("127.0.0.1", -1, "user", "pass", tempDir.toString(), hostKeyProvider),
                     "Negative port should be invalid");
         }
 
@@ -241,7 +224,7 @@ class SshDaemonTest {
         void testSftpRootPathValidation() {
             // Test with non-existent path
             assertThrows(IllegalArgumentException.class,
-                    () -> new SshDaemon("127.0.0.1", 2222, "user", "pass", "/definitely/does/not/exist", true, true, false),
+                    () -> new SshDaemon("127.0.0.1", 2222, "user", "pass", "/definitely/does/not/exist", hostKeyProvider),
                     "Non-existent SFTP root path should throw exception");
         }
     }
@@ -293,14 +276,14 @@ class SshDaemonTest {
             assertTrue(isRunning());
 
             // Get fingerprints while service is running
-            var fingerprints = getFingerPrints();
+            var fingerprints = getFingerPrints(hostKeyProvider);
             assertNotNull(fingerprints);
 
             setServiceRunningFlag(false); // Service stops
             assertFalse(isRunning());
 
             // Fingerprints should still be available
-            var fingerprintsAfterStop = getFingerPrints();
+            var fingerprintsAfterStop = getFingerPrints(hostKeyProvider);
             assertNotNull(fingerprintsAfterStop);
         }
 
@@ -312,12 +295,9 @@ class SshDaemonTest {
                 assertTrue(isRunning(), "Service should be running on iteration " + i);
 
                 // Check that other methods still work
-                var fingerprints = getFingerPrints();
-                assertNotNull(fingerprints, "Fingerprints should be available on iteration " + i);
-
-                boolean authExists = publicKeyAuthenticationExists();
-                assertTrue(authExists == true || authExists == false,
-                        "Auth check should return boolean on iteration " + i);
+                var fingerprints = getFingerPrints(hostKeyProvider);
+                assertTrue(fingerprints.containsKey(SshFingerprint.DIGESTS.SHA256),
+                        "Host fingerprint should be available on iteration " + i);
 
                 setServiceRunningFlag(false);
                 assertFalse(isRunning(), "Service should be stopped on iteration " + i);
@@ -330,14 +310,12 @@ class SshDaemonTest {
             // Test all static methods work when service is stopped
             setServiceRunningFlag(false);
             assertFalse(isRunning());
-            assertNotNull(getFingerPrints());
-            assertDoesNotThrow(() -> publicKeyAuthenticationExists());
+            assertNotNull(getFingerPrints(hostKeyProvider));
 
             // Test all static methods work when service is running
             setServiceRunningFlag(true);
             assertTrue(isRunning());
-            assertNotNull(getFingerPrints());
-            assertDoesNotThrow(() -> publicKeyAuthenticationExists());
+            assertNotNull(getFingerPrints(hostKeyProvider));
         }
     }
 

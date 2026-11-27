@@ -15,11 +15,6 @@ import java.util.stream.Collectors;
 
 public class ExternalStorage {
 
-    public static boolean createDirIfNotExists(String path) {
-        var file = new File(path);
-        return file.isDirectory() || (!file.exists() && file.mkdirs());
-    }
-
     public static String getRootPath() {
         return isNull(Environment.getExternalStorageDirectory()) ? "/" : Environment.getExternalStorageDirectory().getPath() + "/";
     }

@@ -32,12 +32,7 @@ public final class SshDaemonPreferences {
     public static final String KEY_USER = "sshdaemon.user";
     public static final String KEY_PASSWORD = "sshdaemon.password";
     public static final String KEY_SFTP_ROOT_PATH = "sshdaemon.sftp_root_path";
-    public static final String KEY_PASSWORD_AUTH_ENABLED = "sshdaemon.password_auth_enabled";
-    public static final String KEY_READ_ONLY = "sshdaemon.read_only";
     public static final String KEY_KEEP_SCREEN_ON = "sshdaemon.keep_screen_on";
-    public static final String KEY_PUBLIC_KEY_AUTH_ENABLED = "sshdaemon.public_key_auth_enabled";
-    public static final String KEY_AUTO_RANDOM_PASSWORD_ENABLED =
-            "sshdaemon.auto_random_password_enabled";
 
     static final String KEY_STABLE_KEYS_MIGRATED = "sshdaemon.stable_keys_migrated_v1";
 
@@ -99,24 +94,8 @@ public final class SshDaemonPreferences {
         return preferences.getString(KEY_SFTP_ROOT_PATH, DEFAULT_SFTP_ROOT_PATH);
     }
 
-    public boolean isPasswordAuthenticationEnabled() {
-        return preferences.getBoolean(KEY_PASSWORD_AUTH_ENABLED, true);
-    }
-
-    public boolean isReadOnly() {
-        return preferences.getBoolean(KEY_READ_ONLY, false);
-    }
-
     public boolean isKeepScreenOn() {
-        return preferences.getBoolean(KEY_KEEP_SCREEN_ON, false);
-    }
-
-    public boolean isPublicKeyAuthenticationEnabled() {
-        return preferences.getBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, true);
-    }
-
-    public boolean isAutoRandomPasswordEnabled() {
-        return preferences.getBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, true);
+        return preferences.getBoolean(KEY_KEEP_SCREEN_ON, true);
     }
 
     public void setNetworkInterface(String networkInterface) {
@@ -140,20 +119,8 @@ public final class SshDaemonPreferences {
         preferences.edit().putString(KEY_SFTP_ROOT_PATH, Objects.requireNonNull(sftpRootPath)).apply();
     }
 
-    public void setPasswordAuthenticationEnabled(boolean enabled) {
-        preferences.edit().putBoolean(KEY_PASSWORD_AUTH_ENABLED, enabled).apply();
-    }
-
-    public void setReadOnly(boolean readOnly) {
-        preferences.edit().putBoolean(KEY_READ_ONLY, readOnly).apply();
-    }
-
-    public void setPublicKeyAuthenticationEnabled(boolean enabled) {
-        preferences.edit().putBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, enabled).apply();
-    }
-
-    public void setAutoRandomPasswordEnabled(boolean enabled) {
-        preferences.edit().putBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, enabled).apply();
+    public void setKeepScreenOn(boolean enabled) {
+        preferences.edit().putBoolean(KEY_KEEP_SCREEN_ON, enabled).apply();
     }
 
     /** Atomically saves all values shown by the main activity. */
@@ -162,10 +129,6 @@ public final class SshDaemonPreferences {
                      String user,
                      String password,
                      String sftpRootPath,
-                     boolean passwordAuthenticationEnabled,
-                     boolean readOnly,
-                     boolean publicKeyAuthenticationEnabled,
-                     boolean autoRandomPasswordEnabled,
                      boolean keepScreenOn) {
         preferences.edit()
                 .putString(KEY_NETWORK_INTERFACE, networkInterface)
@@ -173,10 +136,6 @@ public final class SshDaemonPreferences {
                 .putString(KEY_USER, Objects.requireNonNull(user))
                 .putString(KEY_PASSWORD, Objects.requireNonNull(password))
                 .putString(KEY_SFTP_ROOT_PATH, Objects.requireNonNull(sftpRootPath))
-                .putBoolean(KEY_PASSWORD_AUTH_ENABLED, passwordAuthenticationEnabled)
-                .putBoolean(KEY_READ_ONLY, readOnly)
-                .putBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, publicKeyAuthenticationEnabled)
-                .putBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, autoRandomPasswordEnabled)
                 .putBoolean(KEY_KEEP_SCREEN_ON, keepScreenOn)
                 .apply();
     }
@@ -203,8 +162,6 @@ public final class SshDaemonPreferences {
                 localizedContext.getString(R.string.default_user_value),
                 localizedContext.getString(R.string.default_password_value),
                 localizedContext.getString(R.string.sftp_root_path),
-                localizedContext.getString(R.string.password_authentication_enabled),
-                localizedContext.getString(R.string.read_only),
                 localizedContext.getString(R.string.keep_screen_on)
         );
         if (seen.add(keys.asList())) {
@@ -252,11 +209,6 @@ public final class SshDaemonPreferences {
                 legacyKeys.stream().map(keys -> keys.password).collect(Collectors.toList()));
         migrateString(stored, updates, KEY_SFTP_ROOT_PATH,
                 legacyKeys.stream().map(keys -> keys.sftpRootPath).collect(Collectors.toList()));
-        migrateBoolean(stored, updates, KEY_PASSWORD_AUTH_ENABLED,
-                legacyKeys.stream().map(keys -> keys.passwordAuthenticationEnabled)
-                        .collect(Collectors.toList()));
-        migrateBoolean(stored, updates, KEY_READ_ONLY,
-                legacyKeys.stream().map(keys -> keys.readOnly).collect(Collectors.toList()));
         updates.put(KEY_STABLE_KEYS_MIGRATED, true);
         return updates;
     }
@@ -298,8 +250,6 @@ public final class SshDaemonPreferences {
         private final String user;
         private final String password;
         private final String sftpRootPath;
-        private final String passwordAuthenticationEnabled;
-        private final String readOnly;
         private final String keepScreenOn;
 
         LegacyKeys(String networkInterface,
@@ -307,16 +257,12 @@ public final class SshDaemonPreferences {
                    String user,
                    String password,
                    String sftpRootPath,
-                   String passwordAuthenticationEnabled,
-                   String readOnly,
                    String keepScreenOn) {
             this.networkInterface = networkInterface;
             this.port = port;
             this.user = user;
             this.password = password;
             this.sftpRootPath = sftpRootPath;
-            this.passwordAuthenticationEnabled = passwordAuthenticationEnabled;
-            this.readOnly = readOnly;
             this.keepScreenOn = keepScreenOn;
         }
 
@@ -327,8 +273,6 @@ public final class SshDaemonPreferences {
                     user,
                     password,
                     sftpRootPath,
-                    passwordAuthenticationEnabled,
-                    readOnly,
                     keepScreenOn
             );
         }

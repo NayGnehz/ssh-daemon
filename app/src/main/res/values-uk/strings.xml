@@ -14,25 +14,13 @@
 
     <string name="default_password_value">пароль</string>
 
-    <string name="generate">Генерувати</string>
-
-
-    <string name="password_authentication_enabled">Пароль увімкнено</string>
-    <string name="auto_random_password_enabled">Автоматично створювати пароль</string>
-    <string name="public_key_authentication_enabled">Автентифікація за відкритим ключем</string>
     <string name="password_required">Потрібен непорожній пароль</string>
-    <string name="public_key_directory_creation_failed">Не вдалося створити каталог відкритих ключів</string>
-    <string name="public_key_auth_disabled_title">Автентифікацію за відкритим ключем вимкнено</string>
-    <string name="public_key_auth_disabled_message">Увімкніть автентифікацію за відкритим ключем, щоб використовувати ключі з:\n\n%1$s</string>
 
     <string name="sftp_root_path">Корінний шлях</string>
 
-    <string name="read_only">тільки для читання</string>
     <string name="keep_screen_on">Не вимикати екран під час роботи</string>
 
     <string name="starts_stops_server">Запускає/зупиняє сервер</string>
-
-    <string name="shows_key_based_authentication_enabled_disabled">Показує, чи включено/виключено аутентифікацію за ключем</string>
 
     <string name="server_status">Статус сервера</string>
     <string name="server_status_running">Запущено</string>

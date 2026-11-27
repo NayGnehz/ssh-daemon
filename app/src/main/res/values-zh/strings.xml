@@ -14,25 +14,14 @@
 
     <string name="default_password_value">密码</string>
 
-    <string name="generate">生成</string>
-
-
-    <string name="password_authentication_enabled">启用了密码</string>
-    <string name="auto_random_password_enabled">自动生成随机密码</string>
-    <string name="public_key_authentication_enabled">启用密钥文件登录</string>
     <string name="password_required">密码不能为空</string>
-    <string name="public_key_directory_creation_failed">无法创建用于存放公钥的文件夹</string>
-    <string name="public_key_auth_disabled_title">密钥文件登录已关闭</string>
-    <string name="public_key_auth_disabled_message">开启密钥文件登录后，将从以下路径读取密钥：\n\n%1$s</string>
 
     <string name="sftp_root_path">Root 路径</string>
 
-    <string name="read_only">只读</string>
     <string name="keep_screen_on">运行时保持屏幕常亮</string>
 
     <string name="starts_stops_server">启动/停止服务器</string>
 
-    <string name="shows_key_based_authentication_enabled_disabled">显示启用了/停用了基于密钥的身份认证</string>
     <string name="server_status">服务器状态</string>
     <string name="server_status_running">运行中</string>
     <string name="server_status_stopped">已停止</string>

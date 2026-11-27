@@ -4,8 +4,6 @@ import static android.app.PendingIntent.FLAG_IMMUTABLE;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintMD5;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintSHA256;
 import static com.sshdaemon.util.AndroidLogger.getLogger;
-import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
-import static com.sshdaemon.util.ExternalStorage.getRootPath;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes128ctr;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes128gcm;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes192ctr;
@@ -14,7 +12,6 @@ import static org.apache.sshd.common.cipher.BuiltinCiphers.aes256gcm;
 import static org.bouncycastle.jce.provider.BouncyCastleProvider.PROVIDER_NAME;
 import static java.lang.Math.max;
 import static java.util.Objects.isNull;
-import static java.util.Objects.requireNonNull;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -37,11 +34,10 @@ import com.sshdaemon.R;
 import com.sshdaemon.settings.SshDaemonPreferences;
 
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
-import org.apache.sshd.common.util.security.SecurityUtils;
 import org.apache.sshd.common.util.threads.ThreadUtils;
-import org.apache.sshd.contrib.server.subsystem.sftp.SimpleAccessControlSftpEventListener;
 import org.apache.sshd.server.ServerBuilder;
 import org.apache.sshd.server.SshServer;
+import org.apache.sshd.server.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
@@ -62,7 +58,6 @@ public class SshDaemon extends Service {
 
     public static final String ACTION_SERVICE_STATE_CHANGED = "com.daemon.ssh.SERVICE_STATE_CHANGED";
     public static final int NOTIFICATION_ID = 1;
-    public static final String AUTHORIZED_KEY_PATH = "SshDaemon/authorized_keys";
     public static final String CHANNEL_ID = "SshDaemonServiceChannel";
     public static final String SSH_DAEMON = "SshDaemon";
     private static final Logger logger = getLogger();
@@ -70,19 +65,25 @@ public class SshDaemon extends Service {
 
     private static volatile boolean isServiceRunning = false;
 
-    static {
-        Security.removeProvider(PROVIDER_NAME);
-        if (SecurityUtils.isRegistrationCompleted()) {
-            logger.info("Security provider registration is already completed");
-        } else {
-            try {
+    // Loading this class for isRunning() does not initialize SSH cryptography.
+    private static final class CryptoProvider {
+        static {
+            var provider = Security.getProvider(PROVIDER_NAME);
+            if (!(provider instanceof BouncyCastleProvider)) {
+                // Android may supply an older provider under the same name.
+                if (provider != null) {
+                    Security.removeProvider(PROVIDER_NAME);
+                }
                 Security.addProvider(new BouncyCastleProvider());
-                logger.info("Set security provider to:{}, registration completed:{}", PROVIDER_NAME, SecurityUtils.isRegistrationCompleted());
-            } catch (Exception e) {
-                logger.error("Exception while registering security provider: ", e);
             }
         }
+
+        static void initialize() {
+            // The nested class initializer registers the provider on first use.
+        }
     }
+
+    private static SimpleGeneratorHostKeyProvider appHostKeyProvider;
 
     private SshServer sshd;
     private PowerManager.WakeLock wakeLock;
@@ -92,39 +93,40 @@ public class SshDaemon extends Service {
         // Default constructor required for Service
     }
 
-    public SshDaemon(String selectedInterface, int port, String user, String password, String sftpRootPath,
-                     boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly) {
-        init(selectedInterface, port, user, password, sftpRootPath, passwordAuthEnabled,
-                publicKeyAuthEnabled, readOnly, getRootPath());
-    }
-
     SshDaemon(String selectedInterface, int port, String user, String password, String sftpRootPath,
-              boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly,
-              String externalRootPath) {
-        init(selectedInterface, port, user, password, sftpRootPath, passwordAuthEnabled,
-                publicKeyAuthEnabled, readOnly, externalRootPath);
+              SimpleGeneratorHostKeyProvider keyProvider) {
+        init(selectedInterface, port, user, password, sftpRootPath, keyProvider);
     }
 
-    public static boolean publicKeyAuthenticationExists() {
-        var authorizedKeyPath = getRootPath() + AUTHORIZED_KEY_PATH;
-        var authorizedKeyFile = new File(authorizedKeyPath);
-        if (!authorizedKeyFile.exists()) {
-            return false;
+    private static synchronized SimpleGeneratorHostKeyProvider getAppHostKeyProvider(Context context) {
+        if (appHostKeyProvider == null) {
+            var directory = context.getNoBackupFilesDir();
+            if (directory == null || !directory.isDirectory()) {
+                throw new IllegalStateException("App-private storage is unavailable");
+            }
+            var keyPath = directory.toPath().resolve("ssh_host_rsa_key");
+            appHostKeyProvider = new SimpleGeneratorHostKeyProvider(keyPath);
         }
-        var authenticator = new SshPublicKeyAuthenticator();
-        return authenticator.loadKeysFromPath(authorizedKeyPath);
+        return appHostKeyProvider;
     }
 
     public static boolean isRunning() {
         return isServiceRunning;
     }
 
-    public static Map<SshFingerprint.DIGESTS, String> getFingerPrints() {
+    public static Map<SshFingerprint.DIGESTS, String> getFingerPrints(Context context) {
+        try {
+            return getFingerPrints(getAppHostKeyProvider(context));
+        } catch (IllegalStateException e) {
+            logger.error("Failed to access the app-private host key", e);
+            return Collections.emptyMap();
+        }
+    }
+
+    static Map<SshFingerprint.DIGESTS, String> getFingerPrints(SimpleGeneratorHostKeyProvider keyProvider) {
         var result = new HashMap<SshFingerprint.DIGESTS, String>();
         try {
-            var rootPath = getRootPath();
-            var keyProvider =
-                    new SimpleGeneratorHostKeyProvider(Paths.get(rootPath + SSH_DAEMON + "/ssh_host_rsa_key"));
+            CryptoProvider.initialize();
             var keyPairs = keyProvider.loadKeys(null);
             if (!keyPairs.isEmpty()) {
                 ECPublicKey publicKey = (ECPublicKey) keyPairs.get(0).getPublic();
@@ -140,8 +142,7 @@ public class SshDaemon extends Service {
     }
 
     private void init(String selectedInterface, int port, String user, String password, String sftpRootPath,
-                      boolean passwordAuthEnabled, boolean publicKeyAuthEnabled, boolean readOnly,
-                      String externalRootPath) {
+                      SimpleGeneratorHostKeyProvider keyProvider) {
 
         if (port < 1024 || port > 65535) {
             throw new IllegalArgumentException("Port must be between 1024 and 65535");
@@ -151,18 +152,16 @@ public class SshDaemon extends Service {
             throw new IllegalArgumentException("SFTP root path does not exist or is not writable");
         }
 
-        var rootPath = requireNonNull(externalRootPath, "External root path must not be null");
-        if (!rootPath.endsWith(File.separator)) {
-            rootPath += File.separator;
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("A non-empty password is required");
         }
-        var path = rootPath + SSH_DAEMON;
-        if (!createDirIfNotExists(path)) {
-            throw new IllegalArgumentException("Could not create the SSH daemon directory: " + path);
-        }
+
+        CryptoProvider.initialize();
         System.setProperty("user.home", sftpRootPath);
 
         this.sshd = ServerBuilder
                 .builder()
+                .publickeyAuthenticator(RejectAllPublickeyAuthenticator.INSTANCE)
                 .cipherFactories(List.of(aes128ctr, aes192ctr, aes256ctr, aes128gcm, aes256gcm))
                 .build();
 
@@ -172,54 +171,9 @@ public class SshDaemon extends Service {
 
         sshd.setPort(port);
 
-        var authorizedKeyPath = rootPath + AUTHORIZED_KEY_PATH;
-        SshPublicKeyAuthenticator publicKeyAuthenticator = null;
-        boolean authorizedKeysLoaded = false;
-        if (publicKeyAuthEnabled) {
-            publicKeyAuthenticator = new SshPublicKeyAuthenticator();
-            authorizedKeysLoaded = publicKeyAuthenticator.loadKeysFromPath(authorizedKeyPath);
-            if (!authorizedKeysLoaded) {
-                logger.warn("No valid authorized keys could be loaded from {}", authorizedKeyPath);
-            }
-        }
-
-        AuthenticationPolicy authenticationPolicy = AuthenticationPolicy.resolve(
-                publicKeyAuthEnabled,
-                authorizedKeysLoaded,
-                passwordAuthEnabled
-        );
-
-        if (authenticationPolicy.isPublicKeyAuthenticationEnabled()) {
-            sshd.setPublickeyAuthenticator(publicKeyAuthenticator);
-        } else {
-            // ServerBuilder installs ~/.ssh/authorized_keys authentication by default.
-            // Replace it explicitly so the feature toggle cannot be bypassed.
-            sshd.setPublickeyAuthenticator(RejectAllPublickeyAuthenticator.INSTANCE);
-        }
-
-        if (!authenticationPolicy.isConfigurationUsable(password)) {
-            throw new IllegalArgumentException(
-                    "Password must not be empty when password authentication is enabled"
-            );
-        }
-
-        if (authenticationPolicy.isPasswordAuthenticationEnabled()) {
-            sshd.setPasswordAuthenticator(new SshPasswordAuthenticator(user, password));
-        }
-
-        // Explicitly disable other authentication methods to ensure security
-        sshd.setKeyboardInteractiveAuthenticator(null);
-        sshd.setGSSAuthenticator(null);
-        sshd.setHostBasedAuthenticator(null);
-
-        // Log authentication configuration for debugging
-        logger.info("Authentication configuration:");
-        logger.info("  - Public key auth: {}", authenticationPolicy.isPublicKeyAuthenticationEnabled());
-        logger.info("  - Password auth: {}", authenticationPolicy.isPasswordAuthenticationEnabled());
-        logger.info("  - User: {}", user);
-
-        var keyProvider =
-                new SimpleGeneratorHostKeyProvider(Paths.get(path + "/ssh_host_rsa_key"));
+        // Advertise only password authentication.
+        sshd.setPasswordAuthenticator(new SshPasswordAuthenticator(user, password));
+        sshd.setUserAuthFactories(List.of(UserAuthPasswordFactory.INSTANCE));
         sshd.setKeyPairProvider(keyProvider);
 
         // Always use native shell - this is the only supported shell
@@ -235,9 +189,6 @@ public class SshDaemon extends Service {
                 .withExecutorServiceProvider(() ->
                         ThreadUtils.newFixedThreadPool("SFTP-Subsystem", threadPools))
                 .build();
-        if (readOnly) {
-            factory.addSftpEventListener(SimpleAccessControlSftpEventListener.READ_ONLY_ACCESSOR);
-        }
         sshd.setSubsystemFactories(Collections.singletonList(factory));
         sshd.setFileSystemFactory(new VirtualFileSystemFactory(Paths.get(sftpRootPath)));
     }
@@ -280,9 +231,7 @@ public class SshDaemon extends Service {
             var preferences = SshDaemonPreferences.open(this);
             int port = getConfiguredPort(preferences);
             init(preferences.getNetworkInterface(), port, preferences.getUser(),
-                    preferences.getPassword(), preferences.getSftpRootPath(),
-                    preferences.isPasswordAuthenticationEnabled(),
-                    preferences.isPublicKeyAuthenticationEnabled(), preferences.isReadOnly(), getRootPath());
+                    preferences.getPassword(), preferences.getSftpRootPath(), getAppHostKeyProvider(this));
             sshd.start();
             isServiceRunning = true;
             sendBroadcast(new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName()));

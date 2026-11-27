@@ -1,6 +1,5 @@
 package com.sshdaemon.util;
 
-import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
 import static com.sshdaemon.util.ExternalStorage.getAllStorageLocations;
 import static com.sshdaemon.util.ExternalStorage.getRootPath;
 import static com.sshdaemon.util.ExternalStorage.hasMultipleStorageLocations;
@@ -13,30 +12,10 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
-import java.nio.file.Path;
 
 class ExternalStorageTest {
-
-    @TempDir
-    Path tempDir;
-
-    @Test
-    void createsMissingDirectoryAndAcceptsExistingDirectory() {
-        var directory = tempDir.resolve("keys");
-        assertThat(createDirIfNotExists(directory.toString()), is(true));
-        assertThat(directory.toFile().isDirectory(), is(true));
-        assertThat(createDirIfNotExists(directory.toString()), is(true));
-    }
-
-    @Test
-    void rejectsPathOccupiedByAFile() throws Exception {
-        var file = tempDir.resolve("keys").toFile();
-        assertThat(file.createNewFile(), is(true));
-        assertThat(createDirIfNotExists(file.getPath()), is(false));
-    }
 
     @Test
     void testRootIsNotNull() {

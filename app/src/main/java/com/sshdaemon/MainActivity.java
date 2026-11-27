@@ -2,14 +2,9 @@ package com.sshdaemon;
 
 import static android.text.TextUtils.TruncateAt.END;
 import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
-import static com.sshdaemon.sshd.SshDaemon.AUTHORIZED_KEY_PATH;
 import static com.sshdaemon.sshd.SshDaemon.NOTIFICATION_ID;
 import static com.sshdaemon.sshd.SshDaemon.getFingerPrints;
-import static com.sshdaemon.sshd.SshDaemon.publicKeyAuthenticationExists;
-import static com.sshdaemon.sshd.SshPassword.getRandomString;
-import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
 import static com.sshdaemon.util.ExternalStorage.getAllStorageLocations;
-import static com.sshdaemon.util.ExternalStorage.getRootPath;
 import static com.sshdaemon.util.ExternalStorage.hasMultipleStorageLocations;
 import static com.sshdaemon.util.TextViewHelper.createTextView;
 import static java.util.Objects.isNull;
@@ -17,8 +12,6 @@ import static java.util.Objects.isNull;
 import android.Manifest;
 import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -29,6 +22,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -36,11 +30,9 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -53,14 +45,10 @@ import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputLayout;
-import com.google.android.material.textfield.TextInputEditText;
 import com.sshdaemon.net.NetworkChangeReceiver;
-import com.sshdaemon.settings.PasswordGenerationPolicy;
 import com.sshdaemon.settings.SshDaemonPreferences;
-import com.sshdaemon.sshd.AuthenticationPolicy;
 import com.sshdaemon.sshd.SshDaemon;
 import com.sshdaemon.sshd.SshFingerprint;
-import com.sshdaemon.sshd.SshPublicKeyAuthenticator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -85,19 +73,12 @@ public class MainActivity extends AppCompatActivity {
         final EditText userValue;
         final EditText passwordValue;
         final Spinner sftpPaths;
-        final View generate;
-        final SwitchMaterial passwordAuthenticationEnabled;
-        final SwitchMaterial publicKeyAuthenticationEnabled;
-        final SwitchMaterial autoRandomPasswordEnabled;
-        final SwitchMaterial readonly;
         final SwitchMaterial keepScreenOn;
-        final ImageView keyBasedAuthentication;
         final FloatingActionButton startStopAction;
         final androidx.cardview.widget.CardView serverStatusCard;
         final TextView serverStatusSummary;
         final LinearLayout serverFingerprints;
         final TextInputLayout passwordLayout;
-        final View userLayout;
 
         ViewHolder(MainActivity activity) {
             networkInterfaceSpinner = activity.findViewById(R.id.network_interface_spinner);
@@ -105,19 +86,12 @@ public class MainActivity extends AppCompatActivity {
             userValue = activity.findViewById(R.id.user_value);
             passwordValue = activity.findViewById(R.id.password_value);
             sftpPaths = activity.findViewById(R.id.sftp_paths);
-            generate = activity.findViewById(R.id.generate);
-            passwordAuthenticationEnabled = activity.findViewById(R.id.password_authentication_enabled);
-            publicKeyAuthenticationEnabled = activity.findViewById(R.id.public_key_authentication_enabled);
-            autoRandomPasswordEnabled = activity.findViewById(R.id.auto_random_password_enabled);
-            readonly = activity.findViewById(R.id.readonly_switch);
             keepScreenOn = activity.findViewById(R.id.keep_screen_on_switch);
-            keyBasedAuthentication = activity.findViewById(R.id.key_based_authentication);
             startStopAction = activity.findViewById(R.id.start_stop_action);
             serverStatusCard = activity.findViewById(R.id.server_status_card);
             serverStatusSummary = activity.findViewById(R.id.server_status_summary);
             serverFingerprints = activity.findViewById(R.id.server_fingerprints);
             passwordLayout = activity.findViewById(R.id.password_layout);
-            userLayout = activity.findViewById(R.id.user_layout);
         }
     }
 
@@ -125,7 +99,6 @@ public class MainActivity extends AppCompatActivity {
     private void enableViews(boolean enable) {
         setupBasicViewStates(enable);
         configureSpinnerVisibility();
-        configureAuthenticationViews(enable);
         updateActionButton(enable);
         updateServerStatusDisplay(enable);
     }
@@ -136,10 +109,6 @@ public class MainActivity extends AppCompatActivity {
         views.userValue.setEnabled(enable);
         views.passwordValue.setEnabled(enable);
         views.sftpPaths.setEnabled(enable);
-        views.generate.setEnabled(enable);
-        views.autoRandomPasswordEnabled.setEnabled(enable);
-        views.publicKeyAuthenticationEnabled.setEnabled(enable);
-        views.readonly.setEnabled(enable);
         views.keepScreenOn.setEnabled(enable);
     }
 
@@ -149,53 +118,9 @@ public class MainActivity extends AppCompatActivity {
         createSpinnerAdapter(views.sftpPaths);
     }
 
-    private void configureAuthenticationViews(boolean enable) {
-        boolean publicKeyEnabled = views.publicKeyAuthenticationEnabled.isChecked();
-        boolean hasPublicKey = publicKeyEnabled && publicKeyAuthenticationExists();
-        int keyIcon = hasPublicKey ? R.drawable.key_black_24dp : R.drawable.key_off_black_24dp;
-        views.keyBasedAuthentication.setImageResource(keyIcon);
-        views.publicKeyAuthenticationEnabled.setEnabled(enable);
-
-        if (hasPublicKey) {
-            handlePublicKeyAuthentication(enable);
-        } else {
-            handleNoPublicKeyAuthentication();
-        }
-    }
-
-    private void handlePublicKeyAuthentication(boolean enable) {
-        if (views.passwordAuthenticationEnabled.isChecked()) {
-            setPasswordGroupVisibility(View.VISIBLE);
-            enablePasswordAuthentication(enable, true);
-        } else {
-            setPasswordGroupVisibility(View.GONE);
-            enablePasswordAuthentication(enable, false);
-        }
-    }
-
-    private void handleNoPublicKeyAuthentication() {
-        setPasswordGroupVisibility(View.VISIBLE);
-        enablePasswordAuthentication(false, true);
-        preferences.setPasswordAuthenticationEnabled(true);
-    }
-
     private void updateActionButton(boolean enable) {
         int iconResource = enable ? R.drawable.play_arrow_black_24dp : R.drawable.pause_black_24dp;
         views.startStopAction.setImageResource(iconResource);
-    }
-
-    // Authentication Management
-    private void setPasswordGroupVisibility(int visibility) {
-        views.userLayout.setVisibility(visibility);
-        views.passwordLayout.setVisibility(visibility);
-        views.generate.setVisibility(visibility);
-        views.autoRandomPasswordEnabled.setVisibility(visibility);
-    }
-
-    private void enablePasswordAuthentication(boolean enabled, boolean activated) {
-        views.passwordAuthenticationEnabled.setEnabled(enabled);
-        views.passwordAuthenticationEnabled.setChecked(activated);
-        views.passwordAuthenticationEnabled.setActivated(activated);
     }
 
     // Server Status Management
@@ -302,10 +227,6 @@ public class MainActivity extends AppCompatActivity {
                 serviceParameters.user,
                 serviceParameters.password,
                 serviceParameters.sftpRootPath,
-                serviceParameters.passwordAuthEnabled,
-                serviceParameters.readOnly,
-                serviceParameters.publicKeyAuthEnabled,
-                serviceParameters.autoRandomPasswordEnabled,
                 views.keepScreenOn.isChecked()
         );
     }
@@ -313,7 +234,7 @@ public class MainActivity extends AppCompatActivity {
     private void restoreValues() {
         restoreNetworkInterface();
         restoreTextFields();
-        restoreSwitches();
+        views.keepScreenOn.setChecked(preferences.isKeepScreenOn());
         restoreSftpPath();
     }
 
@@ -334,14 +255,6 @@ public class MainActivity extends AppCompatActivity {
         views.portValue.setText(preferences.getPort(defaultPort));
         views.userValue.setText(preferences.getUser(defaultUser));
         views.passwordValue.setText(preferences.getPassword());
-    }
-
-    private void restoreSwitches() {
-        views.passwordAuthenticationEnabled.setChecked(preferences.isPasswordAuthenticationEnabled());
-        views.publicKeyAuthenticationEnabled.setChecked(preferences.isPublicKeyAuthenticationEnabled());
-        views.autoRandomPasswordEnabled.setChecked(preferences.isAutoRandomPasswordEnabled());
-        views.readonly.setChecked(preferences.isReadOnly());
-        views.keepScreenOn.setChecked(preferences.isKeepScreenOn());
     }
 
     private void restoreSftpPath() {
@@ -420,8 +333,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * Keeps the screen awake while the SSH/SFTP server is running and the user has
-     * opted in. This prevents the device from locking mid-transfer, which on many
+     * Keeps the screen awake while the SSH/SFTP server is running and the setting is
+     * enabled. This prevents the device from locking mid-transfer, which on many
      * devices drops Wi-Fi into power-save mode and tanks throughput. The flag is a
      * window attribute (no permission required) and is cleared automatically once
      * the server stops or the toggle is turned off.
@@ -454,6 +367,8 @@ public class MainActivity extends AppCompatActivity {
         setupWindowInsets();
         initializeApp();
         setupPasswordPersistence();
+        views.keepScreenOn.setOnClickListener(view ->
+                preferences.setKeepScreenOn(views.keepScreenOn.isChecked()));
     }
 
     private void setupNetworkChangeReceiver() {
@@ -474,21 +389,19 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void initializeApp() {
-        setFingerPrints(getFingerPrints());
+        addFingerprintHeader();
         restoreValues();
-        initializePassword();
         updateViews();
-    }
-
-    private void initializePassword() {
-        if (!PasswordGenerationPolicy.shouldGeneratePassword(
-                isStarted(),
-                views.autoRandomPasswordEnabled.isChecked()
-        )) {
-            views.passwordValue.setText(preferences.getPassword());
-            return;
-        }
-        generateAndStorePassword();
+        var appContext = getApplicationContext();
+        new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            var fingerprints = getFingerPrints(appContext);
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    setFingerPrints(fingerprints);
+                }
+            });
+        }, "sshdaemon-fingerprints").start();
     }
 
     private void setupPasswordPersistence() {
@@ -542,88 +455,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // Click Handlers
-    public void keyClicked(View view) {
-        String path = getRootPath() + AUTHORIZED_KEY_PATH;
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        if (!views.publicKeyAuthenticationEnabled.isChecked()) {
-            builder.setTitle(R.string.public_key_auth_disabled_title)
-                    .setMessage(getString(R.string.public_key_auth_disabled_message, path))
-                    .setPositiveButton(android.R.string.ok, null);
-            builder.show();
-            return;
-        }
-
-        boolean exists = publicKeyAuthenticationExists();
-        if (exists) {
-            // Show key count and path
-            var authenticator = new SshPublicKeyAuthenticator();
-            int keyCount = authenticator.loadKeysFromPath(path) ?
-                    authenticator.getAuthorizedKeys().size() : 0;
-            builder.setTitle(R.string.public_key_auth_configured_title)
-                    .setMessage(getResources().getQuantityString(R.plurals.public_key_auth_configured_message, keyCount, keyCount, path))
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setNeutralButton(R.string.copy_path, (d, w) -> {
-                        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("path", path));
-                        Toast.makeText(this, R.string.path_copied, Toast.LENGTH_SHORT).show();
-                    });
-        } else {
-            builder.setTitle(R.string.public_key_auth_not_configured_title)
-                    .setMessage(getString(R.string.public_key_auth_not_configured_message, path))
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setNeutralButton(R.string.copy_path, (d, w) -> {
-                        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("path", path));
-                        Toast.makeText(this, R.string.path_copied, Toast.LENGTH_SHORT).show();
-                    });
-        }
-        builder.show();
-    }
-
-    public void generateClicked(View view) {
-        generateAndStorePassword();
-    }
-
-    private void generateAndStorePassword() {
-        var passwordField = (TextInputEditText) views.passwordValue;
-        String password = getRandomString(6);
-        passwordField.setText(password);
-        preferences.setPassword(password);
-    }
-
-    public void autoRandomPasswordSwitchClicked(View view) {
-        var autoRandomPasswordSwitch = (SwitchMaterial) view;
-        boolean enabled = autoRandomPasswordSwitch.isChecked();
-        preferences.setAutoRandomPasswordEnabled(enabled);
-        if (PasswordGenerationPolicy.shouldGeneratePassword(isStarted(), enabled)) {
-            generateAndStorePassword();
-        } else {
-            preferences.setPassword(views.passwordValue.getText().toString());
-        }
-    }
-
-    public void publicKeySwitchClicked(View view) {
-        var publicKeySwitch = (SwitchMaterial) view;
-        boolean enabled = publicKeySwitch.isChecked();
-        preferences.setPublicKeyAuthenticationEnabled(enabled);
-        if (enabled && !ensurePublicKeyDirectory()) {
-            Toast.makeText(this, R.string.public_key_directory_creation_failed, Toast.LENGTH_LONG).show();
-        }
-        configureAuthenticationViews(!isStarted());
-    }
-
-    private boolean ensurePublicKeyDirectory() {
-        return createDirIfNotExists(getRootPath() + SshDaemon.SSH_DAEMON);
-    }
-
-    public void passwordSwitchClicked(View passwordAuthenticationEnabled) {
-        var passwordSwitch = (SwitchMaterial) passwordAuthenticationEnabled;
-        enablePasswordAuthentication(true, !passwordSwitch.isActivated());
-        preferences.setPasswordAuthenticationEnabled(passwordSwitch.isChecked());
-        handlePublicKeyAuthentication(true);
-    }
-
     public void startStopClicked(View view) {
         if (isStarted()) {
             handleStopService();
@@ -639,36 +470,17 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleStartService() {
         var serviceParams = collectServiceParameters();
-        if (!hasUsableCredentials(serviceParams)) {
-            // The key file may have become invalid while a key-only password group was hidden.
-            // Re-evaluate the UI first so the required password field is visible and editable.
-            configureAuthenticationViews(true);
+        if (serviceParams.password.isEmpty()) {
             views.passwordLayout.setError(getString(R.string.password_required));
             views.passwordValue.requestFocus();
-            return;
-        }
-        if (serviceParams.publicKeyAuthEnabled && !ensurePublicKeyDirectory()) {
-            Toast.makeText(this, R.string.public_key_directory_creation_failed, Toast.LENGTH_LONG).show();
             return;
         }
 
         views.passwordLayout.setError(null);
         storeValues(serviceParams);
         enableViews(false);
-        setFingerPrints(getFingerPrints());
 
         startSshDaemon();
-    }
-
-    private boolean hasUsableCredentials(ServiceParameters serviceParameters) {
-        boolean keysLoaded = serviceParameters.publicKeyAuthEnabled && publicKeyAuthenticationExists();
-        AuthenticationPolicy policy = AuthenticationPolicy.resolve(
-                serviceParameters.publicKeyAuthEnabled,
-                keysLoaded,
-                serviceParameters.passwordAuthEnabled
-        );
-        return !policy.isPasswordAuthenticationEnabled()
-                || policy.isPasswordUsable(serviceParameters.password);
     }
 
     private ServiceParameters collectServiceParameters() {
@@ -676,18 +488,10 @@ public class MainActivity extends AppCompatActivity {
         var user = getValue(views.userValue);
         var password = views.passwordValue.getText().toString();
         var sftpRootPath = views.sftpPaths.getSelectedItem().toString();
-        var passwordAuthEnabled = views.passwordAuthenticationEnabled.isChecked();
-        var publicKeyAuthEnabled = views.publicKeyAuthenticationEnabled.isChecked();
-        var autoRandomPasswordEnabled = views.autoRandomPasswordEnabled.isChecked();
-        var readOnly = views.readonly.isChecked();
-
-        return new ServiceParameters(port, user, password, sftpRootPath, passwordAuthEnabled,
-                publicKeyAuthEnabled, autoRandomPasswordEnabled, readOnly);
+        return new ServiceParameters(port, user, password, sftpRootPath);
     }
 
-    private record ServiceParameters(String port, String user, String password, String sftpRootPath,
-                                     boolean passwordAuthEnabled, boolean publicKeyAuthEnabled,
-                                     boolean autoRandomPasswordEnabled, boolean readOnly) {
+    private record ServiceParameters(String port, String user, String password, String sftpRootPath) {
     }
 
     // Service Management

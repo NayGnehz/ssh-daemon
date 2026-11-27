@@ -1,13 +1,9 @@
 package com.sshdaemon.settings;
 
-import static com.sshdaemon.settings.SshDaemonPreferences.KEY_AUTO_RANDOM_PASSWORD_ENABLED;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_KEEP_SCREEN_ON;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_NETWORK_INTERFACE;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_PASSWORD;
-import static com.sshdaemon.settings.SshDaemonPreferences.KEY_PASSWORD_AUTH_ENABLED;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_PORT;
-import static com.sshdaemon.settings.SshDaemonPreferences.KEY_PUBLIC_KEY_AUTH_ENABLED;
-import static com.sshdaemon.settings.SshDaemonPreferences.KEY_READ_ONLY;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_SFTP_ROOT_PATH;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_STABLE_KEYS_MIGRATED;
 import static com.sshdaemon.settings.SshDaemonPreferences.KEY_USER;
@@ -37,10 +33,10 @@ class SshDaemonPreferencesTest {
 
     private static final SshDaemonPreferences.LegacyKeys ENGLISH_KEYS = legacyKeys(
             "Network Interface", "8022", "user", "password", "Root path",
-            "Password enabled", "read-only", "Keep screen on while running"
+            "Keep screen on while running"
     );
     private static final SshDaemonPreferences.LegacyKeys CHINESE_KEYS = legacyKeys(
-            "网络接口", "8022", "用户名", "密码", "Root 路径", "启用了密码", "只读", "运行时保持屏幕常亮"
+            "网络接口", "8022", "用户名", "密码", "Root 路径", "运行时保持屏幕常亮"
     );
 
     private SharedPreferences preferences;
@@ -75,8 +71,8 @@ class SshDaemonPreferencesTest {
         assertEquals("", updates.get(KEY_PASSWORD));
         assertEquals("2022", updates.get(KEY_PORT));
         assertEquals("/storage/emulated/0", updates.get(KEY_SFTP_ROOT_PATH));
-        assertEquals(false, updates.get(KEY_PASSWORD_AUTH_ENABLED));
-        assertEquals(true, updates.get(KEY_READ_ONLY));
+        assertFalse(updates.containsKey("sshdaemon.password_auth_enabled"));
+        assertFalse(updates.containsKey("sshdaemon.read_only"));
         assertEquals(true, updates.get(KEY_STABLE_KEYS_MIGRATED));
     }
 
@@ -102,7 +98,7 @@ class SshDaemonPreferencesTest {
     void migrationSkipsValuesWithUnexpectedTypes() {
         Map<String, Object> stored = new HashMap<>();
         stored.put("用户名", true);
-        stored.put("启用了密码", "true");
+        stored.put("运行时保持屏幕常亮", "true");
 
         Map<String, Object> updates = SshDaemonPreferences.migrationUpdates(
                 stored,
@@ -110,7 +106,7 @@ class SshDaemonPreferencesTest {
         );
 
         assertFalse(updates.containsKey(KEY_USER));
-        assertFalse(updates.containsKey(KEY_PASSWORD_AUTH_ENABLED));
+        assertFalse(updates.containsKey(KEY_KEEP_SCREEN_ON));
         assertEquals(true, updates.get(KEY_STABLE_KEYS_MIGRATED));
     }
 
@@ -165,7 +161,7 @@ class SshDaemonPreferencesTest {
     }
 
     @Test
-    void gettersHaveSafeDefaultsIncludingBothNewSwitchesEnabled() {
+    void gettersPreserveDefaultsAndEnableKeepScreenOn() {
         when(preferences.getString(KEY_NETWORK_INTERFACE, null)).thenReturn(null);
         when(preferences.getString(KEY_PORT, SshDaemonPreferences.DEFAULT_PORT))
                 .thenReturn(SshDaemonPreferences.DEFAULT_PORT);
@@ -174,12 +170,8 @@ class SshDaemonPreferencesTest {
         when(preferences.getString(KEY_PASSWORD, "")).thenReturn("");
         when(preferences.getString(KEY_SFTP_ROOT_PATH, SshDaemonPreferences.DEFAULT_SFTP_ROOT_PATH))
                 .thenReturn(SshDaemonPreferences.DEFAULT_SFTP_ROOT_PATH);
-        when(preferences.getBoolean(KEY_PASSWORD_AUTH_ENABLED, true)).thenReturn(true);
-        when(preferences.getBoolean(KEY_READ_ONLY, false)).thenReturn(false);
-        when(preferences.getBoolean(KEY_KEEP_SCREEN_ON, false)).thenReturn(false);
-        when(preferences.getBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, true)).thenReturn(true);
-        when(preferences.getBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, true)).thenReturn(true);
 
+        when(preferences.getBoolean(KEY_KEEP_SCREEN_ON, true)).thenReturn(true);
         SshDaemonPreferences settings = new SshDaemonPreferences(preferences);
 
         assertNull(settings.getNetworkInterface());
@@ -187,11 +179,18 @@ class SshDaemonPreferencesTest {
         assertEquals("user", settings.getUser());
         assertEquals("", settings.getPassword());
         assertEquals("/", settings.getSftpRootPath());
-        assertTrue(settings.isPasswordAuthenticationEnabled());
-        assertFalse(settings.isReadOnly());
+        assertTrue(settings.isKeepScreenOn());
+    }
+
+    @Test
+    void keepScreenOnRespectsAnExplicitOffSetting() {
+        when(preferences.getBoolean(KEY_KEEP_SCREEN_ON, true)).thenReturn(false);
+        SshDaemonPreferences settings = new SshDaemonPreferences(preferences);
+
         assertFalse(settings.isKeepScreenOn());
-        assertTrue(settings.isPublicKeyAuthenticationEnabled());
-        assertTrue(settings.isAutoRandomPasswordEnabled());
+        settings.setKeepScreenOn(false);
+        verify(editor).putBoolean(KEY_KEEP_SCREEN_ON, false);
+        verify(editor).apply();
     }
 
     @Test
@@ -216,18 +215,13 @@ class SshDaemonPreferencesTest {
     void saveWritesEveryStablePreference() {
         SshDaemonPreferences settings = new SshDaemonPreferences(preferences);
 
-        settings.save("wlan0", "2222", "alice", "", "/data",
-                false, true, false, false, true);
+        settings.save("wlan0", "2222", "alice", "", "/data", true);
 
         verify(editor).putString(KEY_NETWORK_INTERFACE, "wlan0");
         verify(editor).putString(KEY_PORT, "2222");
         verify(editor).putString(KEY_USER, "alice");
         verify(editor).putString(KEY_PASSWORD, "");
         verify(editor).putString(KEY_SFTP_ROOT_PATH, "/data");
-        verify(editor).putBoolean(KEY_PASSWORD_AUTH_ENABLED, false);
-        verify(editor).putBoolean(KEY_READ_ONLY, true);
-        verify(editor).putBoolean(KEY_PUBLIC_KEY_AUTH_ENABLED, false);
-        verify(editor).putBoolean(KEY_AUTO_RANDOM_PASSWORD_ENABLED, false);
         verify(editor).putBoolean(KEY_KEEP_SCREEN_ON, true);
         verify(editor).apply();
     }
@@ -237,8 +231,6 @@ class SshDaemonPreferencesTest {
                                                                String user,
                                                                String password,
                                                                String sftpRootPath,
-                                                               String passwordAuth,
-                                                               String readOnly,
                                                                String keepScreenOn) {
         return new SshDaemonPreferences.LegacyKeys(
                 networkInterface,
@@ -246,8 +238,6 @@ class SshDaemonPreferencesTest {
                 user,
                 password,
                 sftpRootPath,
-                passwordAuth,
-                readOnly,
                 keepScreenOn
         );
     }

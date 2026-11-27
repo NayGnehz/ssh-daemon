@@ -1,6 +1,8 @@
 package com.sshdaemon;
 
 import android.app.Application;
+import android.os.Process;
+import android.util.Log;
 
 import org.acra.ACRA;
 import org.acra.ReportField;
@@ -14,6 +16,17 @@ public class SshDaemonApplication extends Application {
     public void onCreate() {
         super.onCreate();
 
+        new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            try {
+                initializeCrashReporting();
+            } catch (RuntimeException e) {
+                Log.e("SshDaemon", "Crash reporting initialization failed", e);
+            }
+        }, "sshdaemon-crash-reporting").start();
+    }
+
+    private void initializeCrashReporting() {
         var toastConfiguration = new ToastConfigurationBuilder()
                 .withText(getString(R.string.acra_toast_text))
                 .build();

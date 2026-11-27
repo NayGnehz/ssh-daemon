@@ -45,7 +45,6 @@ acra-toast = { group = "ch.acra", name = "acra-toast", version.ref = "acra" }
 # SSH and crypto libraries
 sshd-core = { group = "org.apache.sshd", name = "sshd-core", version.ref = "sshd" }
 sshd-sftp = { group = "org.apache.sshd", name = "sshd-sftp", version.ref = "sshd" }
-sshd-contrib = { group = "org.apache.sshd", name = "sshd-contrib", version.ref = "sshd" }
 slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
 slf4j-log4j12 = { group = "org.slf4j", name = "slf4j-log4j12", version.ref = "slf4j" }
 bouncycastle-jdk18on = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle-provider" }
@@ -68,7 +67,7 @@ androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espres
 
 [bundles]
 # Bundle related dependencies together
-sshd = ["sshd-core", "sshd-sftp", "sshd-contrib"]
+sshd = ["sshd-core", "sshd-sftp"]
 slf4j = ["slf4j-api", "slf4j-log4j12"]
 crypto = ["bouncycastle-jdk18on", "bouncycastle-jbcpkix"]
 acra = ["acra-core", "acra-mail", "acra-toast"]

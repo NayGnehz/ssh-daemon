@@ -1,8 +1,6 @@
 package com.sshdaemon.sshd;
 
 import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
-import static com.sshdaemon.util.ExternalStorage.createDirIfNotExists;
-import static com.sshdaemon.util.ExternalStorage.getRootPath;
 
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -13,7 +11,6 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
-import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
 
@@ -77,30 +74,7 @@ public class SshDaemonTileService extends TileService {
     }
 
     private void startSshDaemon() {
-        SshDaemonPreferences preferences = SshDaemonPreferences.open(this);
-        boolean passwordAuthEnabled = preferences.isPasswordAuthenticationEnabled();
-        boolean publicKeyAuthEnabled = preferences.isPublicKeyAuthenticationEnabled();
-        if (publicKeyAuthEnabled
-                && !createDirIfNotExists(getRootPath() + SshDaemon.SSH_DAEMON)) {
-            Toast.makeText(
-                    this,
-                    R.string.public_key_directory_creation_failed,
-                    Toast.LENGTH_LONG
-            ).show();
-            openMainActivity();
-            return;
-        }
-        boolean authorizedKeysLoaded = publicKeyAuthEnabled
-                && SshDaemon.publicKeyAuthenticationExists();
-        String password = preferences.getPassword();
-        AuthenticationPolicy authenticationPolicy = AuthenticationPolicy.resolve(
-                publicKeyAuthEnabled,
-                authorizedKeysLoaded,
-                passwordAuthEnabled
-        );
-
-        if (authenticationPolicy.isPasswordAuthenticationEnabled()
-                && !authenticationPolicy.isPasswordUsable(password)) {
+        if (SshDaemonPreferences.open(this).getPassword().isEmpty()) {
             openMainActivity();
             return;
         }
