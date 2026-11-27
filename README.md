@@ -48,7 +48,7 @@ Double-click `Build.cmd`, or run it in a terminal. It locates the backed-up shar
 
 `Build.cmd` / `Build-Portable.ps1` defaults to `assembleDebug`, offline and without a persistent Gradle daemon. Pinned fixed dependencies are restored from `_env`. Outputs, Gradle/Android preferences, temporary debug signing and incremental state stay under `_cache/projects/sshdaemon/<instance>`.
 
-The local Debug APK uses R8 code and resource shrinking with the existing debug signing configuration. Native libraries, when present, are limited to `arm64-v8a`.
+The portable build disables debugging and uses R8 code and resource shrinking. It retains the debug signing configuration and the `app-debug.apk` filename for local updates. Native libraries, when present, are limited to `arm64-v8a`. SSH and app logs are available in Android Logcat under the `SshDaemon` tag.
 
 The offline build first stages its APK under the cache. On success, the existing Prepare/lease coordinator serializes local publication through `local-publication` and moves the exact APK to `_releases/sshdaemon/android-current/app-debug.apk`, replacing the previous complete build. Development/test/daily/accepted labels describe status; every complete package is backed up in `_releases`, with only the latest Android package retained. This build does not connect a phone or use existing personal signing keys.
 

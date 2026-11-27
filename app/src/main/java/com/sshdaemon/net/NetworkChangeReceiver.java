@@ -1,6 +1,5 @@
 package com.sshdaemon.net;
 
-import static com.sshdaemon.util.AndroidLogger.getLogger;
 import static java.util.Objects.isNull;
 
 import android.net.ConnectivityManager;
@@ -15,6 +14,7 @@ import androidx.annotation.NonNull;
 import com.sshdaemon.MainActivity;
 
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.NetworkInterface;
 import java.net.SocketException;
@@ -26,7 +26,7 @@ import java.util.TreeSet;
 
 public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
 
-    private static final Logger logger = getLogger();
+    private static final Logger logger = LoggerFactory.getLogger(NetworkChangeReceiver.class);
     private final Spinner networkInterfaces;
     private final MainActivity activity;
     private final ConnectivityManager connectivityManager;

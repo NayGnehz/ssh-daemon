@@ -39,18 +39,19 @@
 -keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
 -keep class org.bouncycastle.jcajce.provider.** { *; }
 -keep class org.bouncycastle.jce.provider.** { *; }
+# Keep the PQC JCA entry points; R8 can follow calls into their implementations.
 -keep class org.bouncycastle.pqc.jcajce.provider.** { *; }
--keep class org.bouncycastle.pqc.** { *; }
 -keepclassmembers class org.bouncycastle.** { public <init>(...); }
 -dontwarn org.bouncycastle.**
 
-# MINA SSHD: preserve server/shared code needed by named factories and ServiceLoader.
--keep class * extends java.nio.file.spi.FileSystemProvider { *; }
--keep class * implements org.apache.sshd.server.subsystem.SubsystemFactory { *; }
+# MINA SSHD: keep shared factories and the entry points loaded by ServiceLoader.
+-keep,allowoptimization class * extends java.nio.file.spi.FileSystemProvider { public <init>(); }
+-keep,allowoptimization class org.apache.sshd.sftp.server.SftpSubsystemFactory { public <init>(); }
 -keep class org.apache.sshd.common.** { *; }
--keep class org.apache.sshd.server.** { *; }
--keep class org.apache.sshd.sftp.common.** { *; }
--keep class org.apache.sshd.sftp.server.** { *; }
+# SFTP builds command and status names by reflecting over these constants.
+-keepclassmembers class org.apache.sshd.sftp.common.SftpConstants {
+    public static final int SSH_*;
+}
 -keepclassmembers class org.apache.sshd.** {
     public <init>(...);
     public static **[] values();
@@ -58,12 +59,5 @@
 -dontwarn org.apache.sshd.**
 -dontwarn net.i2p.crypto.eddsa.**
 
-# SLF4J + reload4j binding: SLF4JServiceProvider is discovered via ServiceLoader;
-# AndroidLogger uses org.apache.log4j.BasicConfigurator. The catalog alias is
-# named "slf4j-log4j12" but the resolved artifact is reload4j, so cover both.
--keep class org.slf4j.spi.SLF4JServiceProvider { *; }
--keep class * implements org.slf4j.spi.SLF4JServiceProvider { *; }
--keep class org.slf4j.reload4j.** { *; }
--keep class org.apache.log4j.** { *; }
--dontwarn org.slf4j.**
--dontwarn org.apache.log4j.**
+# The Logcat binding is instantiated by SLF4J's ServiceLoader.
+-keep,allowoptimization class com.sshdaemon.util.AndroidLogger { public <init>(); }

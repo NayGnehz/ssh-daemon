@@ -152,6 +152,7 @@ $callback={
   }
   $arguments=[Collections.Generic.List[string]]::new()
   foreach($arg in @('-Xmx64m','-Xms64m',('-javaagent:'+$agent),'-Dorg.gradle.appname=gradle',('-Dorg.gradle.java.home='+$jdk),('-Dorg.gradle.java.installations.paths='+$jdk),'-Dorg.gradle.java.installations.auto-detect=false','-Dorg.gradle.java.installations.auto-download=false','-jar',$cli,'--no-daemon','--no-watch-fs','--no-configuration-cache','--console=plain','--max-workers=2','-Pandroid.overridePathCheck=true','-Pandroid.builder.sdkDownload=false','--project-cache-dir',(Join-Path $context.instanceRoot 'gradle-project-cache'),'-p',$sourceRoot)){$arguments.Add($arg)}
+  $arguments.Add('-Psshdaemon.localInstall=true')
   if(!$PrepareOffline){$arguments.Add('--offline')}
   foreach($task in $Tasks){$arguments.Add($task)}
   $logRoot=Join-Path $temporary ('native\gradle-'+[Guid]::NewGuid().ToString('N'))
@@ -171,7 +172,7 @@ $callback={
     $destination=Assert-PortablePlainPath (Join-Path $target 'app-debug.apk')
     $manifest=Assert-PortablePlainPath (Join-Path $target 'package.json')
     [IO.File]::Copy($sourceLicense,(Join-Path $target 'LICENSE'),$true)
-    [IO.File]::WriteAllText((Join-Path $target 'README.md'),"# SshDaemon Android package`n`nLatest successful source-build debug APK. Development status; not automatically installed or device-tested. Source and GPL license are backed up with the project. Only the latest complete local package is retained.`n",[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $target 'README.md'),"# SshDaemon Android package`n`nLatest successful local APK, with debugging disabled and the existing debug signing configuration. Development status. No automatic installation or device testing. Source and GPL license are backed up with the project. Only the latest complete local package is retained.`n",[Text.UTF8Encoding]::new($false))
     $package=[ordered]@{projectId='sshdaemon';productLine='android-app';status='development';artifact='app-debug.apk';bytes=$published.bytes;sha256=$published.sha256;sourceInstance=$sourceContext.instanceId;completedAt=[DateTimeOffset]::Now.ToString('o');installed=$false;deviceTested=$false}
     $transactionId=[Guid]::NewGuid().ToString('N')
     $stagedManifest=$published.path+'.manifest-'+$transactionId

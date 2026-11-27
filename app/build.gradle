@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+def localInstall = providers.gradleProperty('sshdaemon.localInstall').map { it.toBoolean() }.getOrElse(false)
+
 android {
     compileSdk = libs.versions.compileSdk.get().toInteger()
 
@@ -21,6 +23,12 @@ android {
     }
 
     buildTypes {
+        if (localInstall) {
+            debug {
+                // Keep the established signing config and APK path for local updates.
+                debuggable false
+            }
+        }
         configureEach {
             // Shrink both local and release APKs. Reflective SSH and crypto entry
             // points are declared in src/main/keepRules.
@@ -72,7 +80,9 @@ android {
         abortOnError = true
         warningsAsErrors = true
         checkDependencies = true
-        checkReleaseBuilds = true
+        // The offline install build has no lint engine in its dependency seed.
+        // CI runs lintRelease explicitly.
+        checkReleaseBuilds = !localInstall
     }
 
     tasks.withType(JavaCompile).configureEach {
@@ -88,9 +98,9 @@ dependencies {
         implementation libs.kotlin.stdlib
     }
 
-    // SSH and crypto libraries using bundles
+    // SSH, logging facade, and crypto provider.
     implementation libs.bundles.sshd
-    implementation libs.bundles.slf4j
+    implementation libs.slf4j.api
     implementation libs.bouncycastle.jdk18on
 
     // Testing libraries using bundles

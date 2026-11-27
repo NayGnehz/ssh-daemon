@@ -41,7 +41,6 @@ kotlin-stdlib = { group = "org.jetbrains.kotlin", name = "kotlin-stdlib", versio
 sshd-core = { group = "org.apache.sshd", name = "sshd-core", version.ref = "sshd" }
 sshd-sftp = { group = "org.apache.sshd", name = "sshd-sftp", version.ref = "sshd" }
 slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
-slf4j-log4j12 = { group = "org.slf4j", name = "slf4j-log4j12", version.ref = "slf4j" }
 bouncycastle-jdk18on = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle-provider" }
 
 # Testing libraries
@@ -62,7 +61,6 @@ androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espres
 [bundles]
 # Bundle related dependencies together
 sshd = ["sshd-core", "sshd-sftp"]
-slf4j = ["slf4j-api", "slf4j-log4j12"]
 junit-testing = ["junit-jupiter-api", "junit-jupiter-params", "hamcrest-all", "mockito-core", "mockito-junit-jupiter"]
 junit-runtime = ["junit-jupiter-engine", "junit-platform-launcher"]
 androidx-testing = ["androidx-test-core", "androidx-test-junit", "androidx-test-runner", "androidx-test-espresso-core"]

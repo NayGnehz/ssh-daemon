@@ -14,6 +14,7 @@ if($errors.Count -or $blocks.Count -ne 1){throw 'Expected one valid production p
 $production=$blocks[0].Extent.Text
 Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepare -Body ({
  param($context)
+ $sourceRoot=$context.projectRoot
  $fixture=Join-Path $context.instanceRoot ('temp/local-publication-test-'+[Guid]::NewGuid().ToString('N'))
  [void][IO.Directory]::CreateDirectory($fixture)
  $context=$context.PSObject.Copy();$context.releaseRoot=Join-Path $fixture 'releases'

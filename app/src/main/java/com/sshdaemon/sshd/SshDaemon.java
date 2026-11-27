@@ -3,7 +3,6 @@ package com.sshdaemon.sshd;
 import static android.app.PendingIntent.FLAG_IMMUTABLE;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintMD5;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintSHA256;
-import static com.sshdaemon.util.AndroidLogger.getLogger;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes128ctr;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes128gcm;
 import static org.apache.sshd.common.cipher.BuiltinCiphers.aes192ctr;
@@ -43,6 +42,7 @@ import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
@@ -60,7 +60,7 @@ public class SshDaemon extends Service {
     public static final int NOTIFICATION_ID = 1;
     public static final String CHANNEL_ID = "SshDaemonServiceChannel";
     public static final String SSH_DAEMON = "SshDaemon";
-    private static final Logger logger = getLogger();
+    private static final Logger logger = LoggerFactory.getLogger(SshDaemon.class);
     private static final int THREAD_POOL_SIZE = 10;
 
     private static volatile boolean isServiceRunning = false;
