@@ -37,6 +37,11 @@ android {
             }
         }
     }
+    androidResources {
+        // Keep app translations used by settings migration. Other library locales fall back to English.
+        localeFilters += ['en', 'zh', 'ru', 'uk', 'pt-rBR']
+    }
+
     packagingOptions {
         resources {
             excludes += ['META-INF/DEPENDENCIES.txt',
@@ -49,7 +54,12 @@ android {
                          'META-INF/license.txt',
                          'META-INF/dependencies.txt',
                          'META-INF/LGPL2.1',
-                         'META-INF/services/javax.annotation.processing.Processor']
+                         'META-INF/services/javax.annotation.processing.Processor',
+                         // Desktop diagnostics. Neither the certificate reviewer nor the coroutines
+                         // debug agent is reachable in the Android app.
+                         'org/bouncycastle/x509/CertPathReviewerMessages.properties',
+                         'org/bouncycastle/x509/CertPathReviewerMessages_de.properties',
+                         'DebugProbesKt.bin']
         }
     }
 
