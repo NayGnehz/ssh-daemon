@@ -44,11 +44,20 @@
 -keepclassmembers class org.bouncycastle.** { public <init>(...); }
 -dontwarn org.bouncycastle.**
 
-# MINA SSHD: keep shared factories and the entry points loaded by ServiceLoader.
+# MINA SSHD: keep shared API names, but let R8 drop unreachable implementations.
+-keep,allowshrinking,allowoptimization class org.apache.sshd.common.** { *; }
+# Security registrars are selected by class name. They resolve JCA providers reflectively.
+-keep class org.apache.sshd.common.util.security.** { *; }
+# Preserve provider constructors for ServiceLoader and the configured I/O factory.
+-keep,allowoptimization class * implements org.apache.sshd.common.io.IoServiceFactoryFactory { public <init>(); }
 -keep,allowoptimization class * extends java.nio.file.spi.FileSystemProvider { public <init>(); }
 -keep,allowoptimization class org.apache.sshd.sftp.server.SftpSubsystemFactory { public <init>(); }
--keep class org.apache.sshd.common.** { *; }
-# SFTP builds command and status names by reflecting over these constants.
+-keepclassmembers interface * extends org.apache.sshd.common.util.SshdEventListener { <methods>; }
+# SSH and SFTP build message and status names by reflecting over these constants.
+-keepclassmembers class org.apache.sshd.common.SshConstants {
+    public static final byte SSH_*;
+    public static final int SSH_*;
+}
 -keepclassmembers class org.apache.sshd.sftp.common.SftpConstants {
     public static final int SSH_*;
 }

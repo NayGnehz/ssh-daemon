@@ -60,7 +60,6 @@ androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espres
 
 [bundles]
 # Bundle related dependencies together
-sshd = ["sshd-core", "sshd-sftp"]
 junit-testing = ["junit-jupiter-api", "junit-jupiter-params", "hamcrest-all", "mockito-core", "mockito-junit-jupiter"]
 junit-runtime = ["junit-jupiter-engine", "junit-platform-launcher"]
 androidx-testing = ["androidx-test-core", "androidx-test-junit", "androidx-test-runner", "androidx-test-espresso-core"]
