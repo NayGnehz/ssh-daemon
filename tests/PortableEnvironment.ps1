@@ -8,7 +8,8 @@ if(-not $ancestor){throw 'Restore the shared environment.'}
 $entry=Join-Path $ancestor.FullName '_env/bin/Invoke-Portable.ps1'
 $layout=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
 Import-Module (Join-Path $layout.environmentRoot 'bin/PortableCache.psm1') -Force
-$toolchain=Get-Content -LiteralPath (Join-Path $layout.environmentRoot 'manifests/android-toolchain-v1.json') -Raw|ConvertFrom-Json
+$lock=Get-Content -LiteralPath (Join-Path $sourceRoot 'portable-build.lock.json') -Raw|ConvertFrom-Json
+$toolchain=Get-Content -LiteralPath (Join-Path $layout.environmentRoot $lock.toolchainManifest) -Raw|ConvertFrom-Json
 $jdk=Join-Path $layout.environmentRoot $toolchain.jdk.root
 $sdk=Join-Path $layout.environmentRoot $toolchain.androidSdk.root
 $gradle=Join-Path $layout.environmentRoot $toolchain.gradle.root

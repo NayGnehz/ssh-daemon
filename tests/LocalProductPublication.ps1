@@ -9,7 +9,7 @@ $layout=& $entry -Action Resolve -ProjectId sshdaemon -InstanceId $InstanceId
 Import-Module (Join-Path $layout.environmentRoot 'bin/PortableCache.psm1') -Force
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $sourceRoot 'Build-Portable.ps1'),[ref]$tokens,[ref]$errors)
-$blocks=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith('if($run.ExitCode -eq 0 -and $artifacts.Count)')},$true))
+$blocks=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith('if(!$PrepareOffline -and $run.ExitCode -eq 0 -and $artifacts.Count)')},$true))
 if($errors.Count -or $blocks.Count -ne 1){throw 'Expected one valid production publication branch.'}
 $production=$blocks[0].Extent.Text
 Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepare -Body ({
@@ -17,6 +17,7 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  $fixture=Join-Path $context.instanceRoot ('temp/local-publication-test-'+[Guid]::NewGuid().ToString('N'))
  [void][IO.Directory]::CreateDirectory($fixture)
  $context=$context.PSObject.Copy();$context.releaseRoot=Join-Path $fixture 'releases'
+ $PrepareOffline=$false
  foreach($payload in @('SYNTHETIC FIRST PAYLOAD','SYNTHETIC LATEST PAYLOAD')){
   $inputPath=Join-Path $fixture 'app-debug.apk';[IO.File]::WriteAllText($inputPath,$payload)
   $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256=(Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash.ToLowerInvariant()})
@@ -31,8 +32,12 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  if(-not $failed -or [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Incomplete output replaced the current package.'}
  $run=[pscustomobject]@{ExitCode=1}; & ([scriptblock]::Create($production).GetNewClosure())
  if([IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Failed build replaced the current package.'}
+ $inputPath=Join-Path $fixture 'app-debug.apk';[IO.File]::WriteAllText($inputPath,'SYNTHETIC PREPARATION PAYLOAD')
+ $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256='synthetic'})
+ $PrepareOffline=$true;$run=[pscustomobject]@{ExitCode=0}; & ([scriptblock]::Create($production).GetNewClosure())
+ if(!(Test-Path -LiteralPath $inputPath) -or [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Online preparation moved a staged package.'}
  $fixture=Assert-PortablePlainPath $fixture
  if(-not $fixture.StartsWith(($layout.instanceRoot+'\temp\'),[StringComparison]::OrdinalIgnoreCase)){throw 'Fixture cleanup leaves own temp.'}
  Remove-Item -LiteralPath $fixture -Recurse -Force
- [pscustomobject]@{passed=4;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
+ [pscustomobject]@{passed=5;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
 }.GetNewClosure())

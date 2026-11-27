@@ -25,6 +25,7 @@ function Get-PinnedSharedChild([string]$Relative){
 $toolManifest=Get-PinnedSharedChild $lock.toolchainManifest
 if((Get-FileHash -LiteralPath $toolManifest -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.toolchainSha256){throw 'Pinned Android toolchain manifest changed; restore matching fixed tools/lock.'}
 $toolchain=Get-Content -LiteralPath $toolManifest -Raw|ConvertFrom-Json
+if($toolchain.gradle.version -cne $lock.gradle){throw 'Pinned Gradle version differs from the build lock.'}
 $java=Get-PinnedSharedChild $toolchain.jdk.java
 $jdk=Get-PinnedSharedChild $toolchain.jdk.root
 $sdk=Get-PinnedSharedChild $toolchain.androidSdk.root
@@ -120,6 +121,9 @@ $callback={
    $seedPath=& $getPinnedSharedChild $lock.offlineSeedManifest
    if((Get-FileHash -LiteralPath $seedPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $lock.offlineSeedManifestSha256){throw 'Offline dependency manifest changed'}
    $seed=Get-Content -LiteralPath $seedPath -Raw|ConvertFrom-Json
+   if($seed.project -cne 'sshdaemon' -or $seed.gradle -cne $lock.gradle -or $seed.androidGradlePlugin -cne $lock.androidGradlePlugin){
+    throw 'Offline dependency seed differs from the locked project or build tool versions.'
+   }
    $archive=& $getPinnedSharedChild $seed.archive
    if((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -cne $seed.archiveSha256){throw 'Offline dependency archive mismatch'}
    $expected=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -154,7 +158,8 @@ $callback={
   $run=Invoke-AndroidPortableProcess -FilePath $java -Arguments $arguments.ToArray() -WorkingDirectory $sourceRoot -LogRoot $logRoot
   $buildRoot=Join-Path $context.instanceRoot 'build';[void][IO.Directory]::CreateDirectory($buildRoot)
   $artifacts=@(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.apk'|ForEach-Object {[pscustomobject]@{path=$_.FullName;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
-  if($run.ExitCode -eq 0 -and $artifacts.Count){
+  $localPublished=$false
+  if(!$PrepareOffline -and $run.ExitCode -eq 0 -and $artifacts.Count){
    $published=@($artifacts|Sort-Object { (Get-Item -LiteralPath $_.path).LastWriteTimeUtc } -Descending)[0]
    if([IO.Path]::GetFileName($published.path) -cne 'app-debug.apk'){throw 'A non-debug APK requires its project signing/completeness finish before publication.'}
    $sourceContext=$context
@@ -171,8 +176,9 @@ $callback={
     [IO.File]::WriteAllText((Join-Path $target 'package.json'),($package|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
    }.GetNewClosure()
    Invoke-PortableInstance -ProjectId sshdaemon -InstanceId local-publication -Mode Prepare -Body $publish
+   $localPublished=$true
   }
-  $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;localPublished=($run.ExitCode -eq 0 -and $artifacts.Count -gt 0);published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
+  $result=[ordered]@{status=if($run.ExitCode -eq 0){'built'}else{'failed'};project='sshdaemon';instance=$InstanceId;tasks=$Tasks;gradle=$toolchain.gradle.version;androidGradlePlugin=$lock.androidGradlePlugin;networkPreparation=[bool]$PrepareOffline;offline=(!$PrepareOffline);fixedSeedRestored=$seedRestored;gradleUserHome=$gradleHome;nativeRun=$run;artifacts=$artifacts;systemToolsUsed=$false;realKeysOrDataAccessed=$false;phoneAccessed=$false;installed=$false;localPublished=$localPublished;published=$false;completedAt=[DateTimeOffset]::Now.ToString('o')}
   [IO.File]::WriteAllText((Join-Path $buildRoot 'portable-build-result.json'),($result|ConvertTo-Json -Depth 7),[Text.UTF8Encoding]::new($false))
   if($run.ExitCode -ne 0){throw ('Gradle build failed; inspect '+$logRoot)}
   $buildSucceeded=$true
