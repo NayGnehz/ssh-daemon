@@ -163,17 +163,33 @@ $callback={
    $published=@($artifacts|Sort-Object { (Get-Item -LiteralPath $_.path).LastWriteTimeUtc } -Descending)[0]
    if([IO.Path]::GetFileName($published.path) -cne 'app-debug.apk'){throw 'A non-debug APK requires its project signing/completeness finish before publication.'}
    $sourceContext=$context
+   $sourceLicense=Join-Path $sourceRoot 'LICENSE'
    $publish={
     param($publicationContext)
     $target=Assert-PortablePlainPath (Join-Path $sourceContext.releaseRoot 'android-current')
     [void][IO.Directory]::CreateDirectory($target)
     $destination=Assert-PortablePlainPath (Join-Path $target 'app-debug.apk')
-    [IO.File]::Move($published.path,$destination,$true)
-    $published.path=$destination
-    [IO.File]::Copy((Join-Path $sourceRoot 'LICENSE'),(Join-Path $target 'LICENSE'),$true)
+    $manifest=Assert-PortablePlainPath (Join-Path $target 'package.json')
+    [IO.File]::Copy($sourceLicense,(Join-Path $target 'LICENSE'),$true)
     [IO.File]::WriteAllText((Join-Path $target 'README.md'),"# SshDaemon Android package`n`nLatest successful source-build debug APK. Development status; not automatically installed or device-tested. Source and GPL license are backed up with the project. Only the latest complete local package is retained.`n",[Text.UTF8Encoding]::new($false))
     $package=[ordered]@{projectId='sshdaemon';productLine='android-app';status='development';artifact='app-debug.apk';bytes=$published.bytes;sha256=$published.sha256;sourceInstance=$sourceContext.instanceId;completedAt=[DateTimeOffset]::Now.ToString('o');installed=$false;deviceTested=$false}
-    [IO.File]::WriteAllText((Join-Path $target 'package.json'),($package|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    $transactionId=[Guid]::NewGuid().ToString('N')
+    $stagedManifest=$published.path+'.manifest-'+$transactionId
+    $previousApk=$published.path+'.previous-'+$transactionId
+    try{
+     [IO.File]::WriteAllText($stagedManifest,($package|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+     $hadCurrent=[IO.File]::Exists($destination)
+     if($hadCurrent){[IO.File]::Replace($published.path,$destination,$previousApk)}
+     else{[IO.File]::Move($published.path,$destination)}
+     try{[IO.File]::Move($stagedManifest,$manifest,$true)}
+     catch{
+      if($hadCurrent){[IO.File]::Replace($previousApk,$destination,$published.path)}
+      else{[IO.File]::Move($destination,$published.path)}
+      throw
+     }
+     $published.path=$destination
+     [IO.File]::Delete($previousApk)
+    }finally{[IO.File]::Delete($stagedManifest)}
    }.GetNewClosure()
    Invoke-PortableInstance -ProjectId sshdaemon -InstanceId local-publication -Mode Prepare -Body $publish
    $localPublished=$true

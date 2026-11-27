@@ -32,6 +32,20 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  if(-not $failed -or [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Incomplete output replaced the current package.'}
  $run=[pscustomobject]@{ExitCode=1}; & ([scriptblock]::Create($production).GetNewClosure())
  if([IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Failed build replaced the current package.'}
+ $manifest=Join-Path $context.releaseRoot 'android-current/package.json'
+ $lastReceipt=[IO.File]::ReadAllText($manifest)
+ $inputPath=Join-Path $fixture 'app-debug.apk';[IO.File]::WriteAllText($inputPath,'SYNTHETIC ROLLBACK PAYLOAD')
+ $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256='synthetic'})
+ $run=[pscustomobject]@{ExitCode=0}
+ $receiptGuard=[IO.File]::Open($manifest,'Open','Read','Read')
+ try{
+  $failed=$false;try{& ([scriptblock]::Create($production).GetNewClosure())}catch{$failed=$true}
+ }finally{$receiptGuard.Dispose()}
+ if(!$failed -or [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD' -or
+    [IO.File]::ReadAllText($manifest) -cne $lastReceipt -or
+    [IO.File]::ReadAllText($inputPath) -cne 'SYNTHETIC ROLLBACK PAYLOAD'){
+  throw 'A blocked package receipt did not restore the previous publication and the staged APK.'
+ }
  $inputPath=Join-Path $fixture 'app-debug.apk';[IO.File]::WriteAllText($inputPath,'SYNTHETIC PREPARATION PAYLOAD')
  $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256='synthetic'})
  $PrepareOffline=$true;$run=[pscustomobject]@{ExitCode=0}; & ([scriptblock]::Create($production).GetNewClosure())
@@ -39,5 +53,5 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  $fixture=Assert-PortablePlainPath $fixture
  if(-not $fixture.StartsWith(($layout.instanceRoot+'\temp\'),[StringComparison]::OrdinalIgnoreCase)){throw 'Fixture cleanup leaves own temp.'}
  Remove-Item -LiteralPath $fixture -Recurse -Force
- [pscustomobject]@{passed=5;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
+ [pscustomobject]@{passed=6;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
 }.GetNewClosure())
