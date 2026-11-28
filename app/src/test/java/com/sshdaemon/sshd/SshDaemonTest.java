@@ -38,12 +38,15 @@ import org.apache.sshd.server.SshServer;
 import org.apache.sshd.server.auth.password.UserAuthPasswordFactory;
 import org.apache.sshd.server.auth.pubkey.RejectAllPublickeyAuthenticator;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
+import org.apache.sshd.sftp.client.SftpClient;
 import org.apache.sshd.sftp.client.SftpClientFactory;
 
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -227,9 +230,14 @@ class SshDaemonTest {
                         try (var output = sftp.write("probe.txt")) {
                             output.write("sftp round trip".getBytes(StandardCharsets.UTF_8));
                         }
+                        var originalTime = FileTime.from(Instant.parse("2005-04-03T02:01:00Z"));
+                        sftp.setStat("probe.txt", new SftpClient.Attributes().modifyTime(originalTime));
+                        assertEquals(originalTime, sftp.stat("probe.txt").getModifyTime());
+                        assertEquals(originalTime, Files.getLastModifiedTime(sftpRoot.resolve("probe.txt")));
                         try (var input = sftp.read("probe.txt")) {
                             assertEquals("sftp round trip", new String(input.readAllBytes(), StandardCharsets.UTF_8));
                         }
+                        assertEquals(originalTime, sftp.stat("probe.txt").getModifyTime());
                     }
                 }
             }

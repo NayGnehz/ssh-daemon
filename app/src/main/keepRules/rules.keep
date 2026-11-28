@@ -44,16 +44,15 @@
 -keepclassmembers class org.bouncycastle.** { public <init>(...); }
 -dontwarn org.bouncycastle.**
 
-# MINA SSHD: retain shared code used by reflective security and event handling.
+# MINA SSHD: keep the server's reflective factories and proxy listener types.
 -keep class org.apache.sshd.common.** { *; }
+-keep class org.apache.sshd.server.** { *; }
+-keep class org.apache.sshd.sftp.server.** { *; }
 # Keep the host-key constructor chain as written. Fingerprints and server startup
 # both instantiate this provider, so R8 must preserve its concrete constructor.
 -keep class com.sshdaemon.sshd.SshDaemon$PersistentHostKeyProvider { *; }
--keep class org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider { *; }
--keep class org.apache.sshd.server.keyprovider.AbstractGeneratorHostKeyProvider { *; }
--keep,allowoptimization class * extends java.nio.file.spi.FileSystemProvider { public <init>(); }
--keep,allowoptimization class org.apache.sshd.sftp.server.SftpSubsystemFactory { public <init>(); }
-# SFTP builds command and status names by reflecting over these constants.
+# The server's rooted provider is in sshd-common. The optional SFTP client
+# provider is never registered by the app.
 -keepclassmembers class org.apache.sshd.sftp.common.SftpConstants {
     public static final int SSH_*;
 }

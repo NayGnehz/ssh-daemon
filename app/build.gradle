@@ -10,24 +10,13 @@ def sftpModule = configurations.register('sftpModule') {
     transitive = false
 }
 def sftpContents = sftpModule.map { zipTree(it.singleFile) }
-// The upstream SFTP artifact packages both sides. Its NIO provider is client-only.
-def sftpClientEntries = [
-        'org/apache/sshd/sftp/client/**',
-        'META-INF/versions/*/org/apache/sshd/sftp/client/**',
-        'META-INF/services/java.nio.file.spi.FileSystemProvider'
-]
-def sftpServerJar = tasks.register('sftpServerJar', Zip) {
-    archiveFileName = 'sshd-sftp-server.jar'
+def sftpRuntimeJar = tasks.register('sftpRuntimeJar', Zip) {
+    archiveFileName = 'sshd-sftp-runtime.jar'
     destinationDirectory = layout.buildDirectory.dir('sshd')
     from(sftpContents) {
-        exclude sftpClientEntries
-    }
-}
-def sftpTestClientJar = tasks.register('sftpTestClientJar', Zip) {
-    archiveFileName = 'sshd-sftp-test-client.jar'
-    destinationDirectory = layout.buildDirectory.dir('sshd')
-    from(sftpContents) {
-        include sftpClientEntries
+        // Remove the client-only NIO registration before R8. The server also
+        // uses types in the client package, so leave their reachability to R8.
+        exclude 'META-INF/services/java.nio.file.spi.FileSystemProvider'
     }
 }
 
@@ -138,12 +127,11 @@ dependencies {
     // SSH, logging facade, and crypto provider.
     add(sftpModule.name, libs.sshd.sftp)
     implementation libs.sshd.core
-    implementation files(sftpServerJar)
+    implementation files(sftpRuntimeJar)
     implementation libs.slf4j.api
     implementation libs.bouncycastle.jdk18on
 
     // Testing libraries using bundles
-    testImplementation files(sftpTestClientJar)
     testImplementation libs.bundles.junit.testing
     testRuntimeOnly libs.bundles.junit.runtime
 

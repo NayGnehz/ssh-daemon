@@ -53,11 +53,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Security;
 import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
+import java.security.spec.ECParameterSpec;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -89,6 +92,11 @@ public class SshDaemon extends Service {
                     KeyPairGenerator.getInstance("EC", bundled);
                     Signature.getInstance("SHA256withECDSA", bundled);
                     Cipher.getInstance("AES/CTR/NoPadding", bundled);
+                    for (var curve : List.of("secp256r1", "secp384r1", "secp521r1")) {
+                        var parameters = AlgorithmParameters.getInstance("EC", bundled);
+                        parameters.init(new ECGenParameterSpec(curve));
+                        parameters.getParameterSpec(ECParameterSpec.class);
+                    }
                     if (previous != null) {
                         Security.removeProvider(PROVIDER_NAME);
                     }
@@ -131,6 +139,9 @@ public class SshDaemon extends Service {
 
     private static synchronized SimpleGeneratorHostKeyProvider getAppHostKeyProvider(Context context) {
         if (appHostKeyProvider == null) {
+            // SSHD initializes KeyPairProvider and all of its EC curve parameters
+            // as soon as the concrete host-key provider is instantiated.
+            CryptoProvider.initialize();
             var directory = context.getNoBackupFilesDir();
             if (directory == null || !directory.isDirectory()) {
                 throw new IllegalStateException("App-private storage is unavailable");
@@ -311,8 +322,17 @@ public class SshDaemon extends Service {
             sshd.start();
         } catch (IOException | RuntimeException | LinkageError e) {
             logger.error("Failed to start SSH daemon", e);
-            var detail = e instanceof LinkageError
-                    ? getString(R.string.ssh_runtime_unavailable) : e.getLocalizedMessage();
+            var detail = e.getLocalizedMessage();
+            if (e instanceof LinkageError) {
+                Throwable cause = e;
+                for (int depth = 0; depth < 8 && cause.getCause() != null; depth++) {
+                    cause = cause.getCause();
+                }
+                var causeDetail = cause.getLocalizedMessage();
+                var description = causeDetail == null || causeDetail.trim().isEmpty()
+                        ? cause.getClass().getSimpleName() : causeDetail;
+                detail = getString(R.string.ssh_runtime_unavailable) + " (" + description + ")";
+            }
             publishServiceState(detail == null || detail.trim().isEmpty() ? e.getClass().getSimpleName() : detail);
             stopSelfResult(startId);
             return START_NOT_STICKY;
