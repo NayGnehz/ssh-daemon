@@ -117,8 +117,8 @@ public class SshDaemon extends Service {
     public static Map<SshFingerprint.DIGESTS, String> getFingerPrints(Context context) {
         try {
             return getFingerPrints(getAppHostKeyProvider(context));
-        } catch (IllegalStateException e) {
-            logger.error("Failed to access the app-private host key", e);
+        } catch (IllegalStateException | LinkageError e) {
+            logger.error("Could not load the host key fingerprint", e);
             return Collections.emptyMap();
         }
     }

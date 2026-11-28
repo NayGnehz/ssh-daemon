@@ -17,6 +17,7 @@ import android.net.NetworkCapabilities;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
+import android.widget.SpinnerAdapter;
 
 import com.sshdaemon.MainActivity;
 
@@ -73,6 +74,23 @@ class NetworkChangeReceiverTest {
     void testConstructorSetsUpSpinnerListener() {
         // Verify that the spinner's item selected listener is set
         verify(mockSpinner).setOnItemSelectedListener(any(AdapterView.OnItemSelectedListener.class));
+    }
+
+    @Test
+    void networkSelectionUsesTheDisplayedItemsAndToleratesAnOldPosition() {
+        var listener = ArgumentCaptor.forClass(AdapterView.OnItemSelectedListener.class);
+        verify(mockSpinner).setOnItemSelectedListener(listener.capture());
+        @SuppressWarnings("unchecked")
+        AdapterView<SpinnerAdapter> parent = mock(AdapterView.class);
+        when(parent.getAdapter()).thenReturn(mockAdapter);
+        when(mockAdapter.getCount()).thenReturn(2);
+        when(mockAdapter.getItem(1)).thenReturn("192.0.2.4");
+
+        listener.getValue().onItemSelected(parent, null, 1, 1L);
+        listener.getValue().onItemSelected(parent, null, 2, 2L);
+
+        verify(mockActivity).setSelectedInterface("192.0.2.4");
+        verify(mockActivity).setSelectedInterface(null);
     }
 
     @Test

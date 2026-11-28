@@ -5,12 +5,12 @@ import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
 import static com.sshdaemon.sshd.SshDaemon.NOTIFICATION_ID;
 import static com.sshdaemon.sshd.SshDaemon.getFingerPrints;
 import static com.sshdaemon.util.ExternalStorage.getAllStorageLocations;
-import static com.sshdaemon.util.ExternalStorage.hasMultipleStorageLocations;
 import static com.sshdaemon.util.TextViewHelper.createTextView;
 import static java.util.Objects.isNull;
 
 import android.Manifest;
 import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -26,6 +26,7 @@ import android.os.Process;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
@@ -34,9 +35,10 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -59,6 +61,14 @@ public class MainActivity extends AppCompatActivity {
     private String selectedInterface;
     private ViewHolder views;
     private SshDaemonPreferences preferences;
+    private ConnectivityManager connectivityManager;
+    private NetworkChangeReceiver networkChangeReceiver;
+    private final ActivityResultLauncher<Intent> allFilesAccess = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> setupNotificationPermissions());
+    private final ActivityResultLauncher<String> legacyStorageAccess = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> setupNotificationPermissions());
+    private final ActivityResultLauncher<String> notificationAccess = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> setupLocalNetworkPermissions());
     private final BroadcastReceiver serviceStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -98,7 +108,6 @@ public class MainActivity extends AppCompatActivity {
     // UI State Management
     private void enableViews(boolean enable) {
         setupBasicViewStates(enable);
-        configureSpinnerVisibility();
         updateActionButton(enable);
         updateServerStatusDisplay(enable);
     }
@@ -110,12 +119,6 @@ public class MainActivity extends AppCompatActivity {
         views.passwordValue.setEnabled(enable);
         views.sftpPaths.setEnabled(enable);
         views.keepScreenOn.setEnabled(enable);
-    }
-
-    private void configureSpinnerVisibility() {
-        int visibility = hasMultipleStorageLocations(this) ? View.VISIBLE : View.GONE;
-        views.sftpPaths.setVisibility(visibility);
-        createSpinnerAdapter(views.sftpPaths);
     }
 
     private void updateActionButton(boolean enable) {
@@ -210,15 +213,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // Spinner Management
-    private void createSpinnerAdapter(Spinner sftpRootPaths) {
-        if (isNull(sftpRootPaths.getSelectedItem())) {
-            var adapter = new ArrayAdapter<>(this, R.layout.spinner_item, getAllStorageLocations(this));
-            adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-            sftpRootPaths.setAdapter(adapter);
-        }
-    }
-
     // Preferences Management
     private void storeValues(ServiceParameters serviceParameters) {
         preferences.save(
@@ -241,6 +235,9 @@ public class MainActivity extends AppCompatActivity {
     private void restoreNetworkInterface() {
         setSelectedInterface(preferences.getNetworkInterface());
         var adapter = (ArrayAdapter<String>) views.networkInterfaceSpinner.getAdapter();
+        if (adapter == null) {
+            return;
+        }
         var position = adapter.getPosition(selectedInterface);
 
         if (position >= 0) {
@@ -258,32 +255,52 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void restoreSftpPath() {
-        createSpinnerAdapter(views.sftpPaths);
+        var locations = getAllStorageLocations(this);
+        var adapter = new ArrayAdapter<>(this, R.layout.spinner_item, locations);
+        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
+        views.sftpPaths.setAdapter(adapter);
+        views.sftpPaths.setVisibility(locations.size() > 1 ? View.VISIBLE : View.GONE);
         var savedPath = preferences.getSftpRootPath();
-        var adapter = (ArrayAdapter<String>) views.sftpPaths.getAdapter();
         var position = adapter.getPosition(savedPath);
-        views.sftpPaths.setSelection(position);
+        views.sftpPaths.setSelection(Math.max(position, 0));
     }
 
     // Permission Management
-    private void setupPermissions() {
-        setupStoragePermissions();
+    private void setupStoragePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager() && openAllFilesAccessSettings()) {
+                return;
+            }
+        } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            legacyStorageAccess.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            return;
+        }
         setupNotificationPermissions();
-        setupLocalNetworkPermissions();
     }
 
-    private void setupStoragePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-        } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+    private boolean openAllFilesAccessSettings() {
+        var appSettings = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.fromParts("package", getPackageName(), null));
+        try {
+            allFilesAccess.launch(appSettings);
+            return true;
+        } catch (ActivityNotFoundException noAppSettings) {
+            try {
+                allFilesAccess.launch(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                return true;
+            } catch (ActivityNotFoundException noStorageSettings) {
+                Log.w(SshDaemon.SSH_DAEMON, "All-files access settings are unavailable", noStorageSettings);
+                return false;
+            }
         }
     }
 
     private void setupNotificationPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && !getSystemService(NotificationManager.class).areNotificationsEnabled()) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationAccess.launch(Manifest.permission.POST_NOTIFICATIONS);
+        } else {
+            setupLocalNetworkPermissions();
         }
     }
 
@@ -297,8 +314,7 @@ public class MainActivity extends AppCompatActivity {
         // show a dialog. The user must grant it from the app's settings screen, so
         // show a rationale first explaining why, then route them there on confirm.
         //
-        // This is only called from onCreate (a one-time entry point), so no guard is
-        // needed to avoid re-prompting; onResume merely reacts via updateViews().
+        // Called once the preceding permission steps are complete.
         if (!needsLocalNetworkPermission()) {
             return;
         }
@@ -363,19 +379,28 @@ public class MainActivity extends AppCompatActivity {
         views = new ViewHolder(this);
         preferences = SshDaemonPreferences.open(this);
         setupNetworkChangeReceiver();
-        setupPermissions();
         setupWindowInsets();
         initializeApp();
         setupPasswordPersistence();
         views.keepScreenOn.setOnClickListener(view ->
                 preferences.setKeepScreenOn(views.keepScreenOn.isChecked()));
+        if (savedInstanceState == null) {
+            setupStoragePermissions();
+        }
     }
 
     private void setupNetworkChangeReceiver() {
-        var connectivityManager = getSystemService(ConnectivityManager.class);
-        connectivityManager.registerDefaultNetworkCallback(
-                new NetworkChangeReceiver(views.networkInterfaceSpinner, connectivityManager, this)
-        );
+        connectivityManager = getSystemService(ConnectivityManager.class);
+        if (connectivityManager == null) {
+            return;
+        }
+        var receiver = new NetworkChangeReceiver(views.networkInterfaceSpinner, connectivityManager, this);
+        try {
+            connectivityManager.registerDefaultNetworkCallback(receiver);
+            networkChangeReceiver = receiver;
+        } catch (RuntimeException e) {
+            Log.w(SshDaemon.SSH_DAEMON, "Could not monitor the default network", e);
+        }
     }
 
     private void setupWindowInsets() {
@@ -442,6 +467,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (networkChangeReceiver != null) {
+            connectivityManager.unregisterNetworkCallback(networkChangeReceiver);
+        }
         super.onDestroy();
         var notificationManager = getSystemService(NotificationManager.class);
         if (!isNull(notificationManager)) {

@@ -2,7 +2,6 @@ package com.sshdaemon.util;
 
 import static com.sshdaemon.util.ExternalStorage.getAllStorageLocations;
 import static com.sshdaemon.util.ExternalStorage.getRootPath;
-import static com.sshdaemon.util.ExternalStorage.hasMultipleStorageLocations;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +13,7 @@ import android.content.Context;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
+import java.util.List;
 
 class ExternalStorageTest {
 
@@ -30,30 +30,31 @@ class ExternalStorageTest {
     }
 
     @Test
-    void testListIsPropagatedCorrectly() {
+    void reportsEachVolumeWhenMountPathsHaveDifferentLengths() {
         var contextMock = mock(Context.class);
-        when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{new File("/foo/suffix"), new File("/bar/suffix")});
-        assertThat(getAllStorageLocations(contextMock).get(0), is(File.separator));
+        var primary = new File("/storage/emulated/primary-user-storage");
+        var secondary = new File("/storage/SD");
+        when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{
+                new File(primary, "Android/data/com.daemon.ssh/files"),
+                new File(secondary, "Android/data/com.daemon.ssh/files")
+        });
+
+        assertThat(getAllStorageLocations(contextMock), is(List.of(primary.getPath() + "/", secondary.getPath() + "/")));
     }
 
     @Test
     void testNullPathsAreIgnored() {
         var contextMock = mock(Context.class);
         when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{null, new File("/bar/suffix")});
-        assertThat(getAllStorageLocations(contextMock).get(0), is(File.separator));
+        assertThat(getAllStorageLocations(contextMock), is(List.of("/")));
     }
 
     @Test
-    void testNullPathsAreIgnoredInExistenceTest() {
+    void reportsDuplicateVolumesOnlyOnce() {
         var contextMock = mock(Context.class);
-        when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{null, new File("/bar/suffix")});
-        assertThat(hasMultipleStorageLocations(contextMock), is(false));
-    }
-
-    @Test
-    void testSamePathsAreIgnoredInExistenceTest() {
-        var contextMock = mock(Context.class);
-        when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{new File("/bar/suffix"), new File("/bar/suffix")});
-        assertThat(hasMultipleStorageLocations(contextMock), is(false));
+        var volume = new File("/storage/SD");
+        var appDirectory = new File(volume, "Android/data/com.daemon.ssh/files");
+        when(contextMock.getExternalFilesDirs(any())).thenReturn(new File[]{appDirectory, appDirectory});
+        assertThat(getAllStorageLocations(contextMock), is(List.of(volume.getPath() + "/")));
     }
 }

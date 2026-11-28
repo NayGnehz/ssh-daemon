@@ -1,50 +1,47 @@
 package com.sshdaemon.util;
 
-
-import static java.util.Objects.isNull;
-
 import android.content.Context;
 import android.os.Environment;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.stream.Collectors;
 
 public class ExternalStorage {
 
     public static String getRootPath() {
-        return isNull(Environment.getExternalStorageDirectory()) ? "/" : Environment.getExternalStorageDirectory().getPath() + "/";
-    }
-
-    public static boolean hasMultipleStorageLocations(Context context) {
-        return Arrays
-                .stream(context.getExternalFilesDirs(null))
-                .filter(d -> !isNull(d))
-                .distinct()
-                .count() > 1;
+        var directory = Environment.getExternalStorageDirectory();
+        return directory == null ? "/" : withTrailingSlash(directory);
     }
 
     public static List<String> getAllStorageLocations(Context context) {
         var locations = new LinkedHashSet<String>();
 
-        final var directories = Arrays
-                .stream(context.getExternalFilesDirs(null))
-                .filter(d -> !isNull(d))
-                .map(File::getPath)
-                .collect(Collectors.toList());
-
-        if (directories.isEmpty()) {
-            return List.of("/");
+        for (var directory : context.getExternalFilesDirs(null)) {
+            // Walk <volume>/Android/data/<package>/files independently for every mount.
+            if (directory == null || !"files".equals(directory.getName())) {
+                continue;
+            }
+            var packageDirectory = directory.getParentFile();
+            var dataDirectory = packageDirectory == null ? null : packageDirectory.getParentFile();
+            var androidDirectory = dataDirectory == null ? null : dataDirectory.getParentFile();
+            if (androidDirectory != null && "data".equals(dataDirectory.getName())
+                    && "Android".equals(androidDirectory.getName())) {
+                var volume = androidDirectory.getParentFile();
+                if (volume != null) {
+                    locations.add(withTrailingSlash(volume));
+                }
+            }
         }
-
-        final var appSuffixLength = directories.get(0).replace(getRootPath(), " ").length();
-
-        for (var directory : directories) {
-            locations.add(directory.substring(0, directory.length() - appSuffixLength + 1));
+        if (locations.isEmpty()) {
+            locations.add(getRootPath());
         }
         return new ArrayList<>(locations);
+    }
+
+    private static String withTrailingSlash(File directory) {
+        var path = directory.getPath();
+        return path.endsWith("/") ? path : path + "/";
     }
 }

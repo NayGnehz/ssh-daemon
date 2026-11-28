@@ -39,13 +39,10 @@ public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
         networkInterfaces.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                synchronized (NetworkChangeReceiver.this) {
-                    if (position == 0) {
-                        activity.setSelectedInterface(null);
-                    } else {
-                        activity.setSelectedInterface(getInterfaces().get(position));
-                    }
-                }
+                var adapter = parent.getAdapter();
+                var selected = adapter != null && position > 0 && position < adapter.getCount()
+                        ? adapter.getItem(position) : null;
+                activity.setSelectedInterface(selected instanceof String address ? address : null);
             }
 
             @Override
