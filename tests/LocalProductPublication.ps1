@@ -19,12 +19,15 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  [void][IO.Directory]::CreateDirectory($fixture)
  $context=$context.PSObject.Copy();$context.releaseRoot=Join-Path $fixture 'releases'
  $PrepareOffline=$false
+ $metadata=Join-Path $fixture 'output-metadata.json'
+ $metadataJson='{"elements":[{"outputFile":"app-debug.apk","versionName":"2.1.49-fork.1","versionCode":68}]}'
+ [IO.File]::WriteAllText($metadata,$metadataJson)
+ $destination=Join-Path $context.releaseRoot 'android-current/SshDaemon-2.1.49-fork.1.apk'
  foreach($payload in @('SYNTHETIC FIRST PAYLOAD','SYNTHETIC LATEST PAYLOAD')){
   $inputPath=Join-Path $fixture 'app-debug.apk';[IO.File]::WriteAllText($inputPath,$payload)
   $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256=(Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash.ToLowerInvariant()})
   $run=[pscustomobject]@{ExitCode=0}
   & ([scriptblock]::Create($production).GetNewClosure())
-  $destination=Join-Path $context.releaseRoot 'android-current/app-debug.apk'
   if((Test-Path -LiteralPath $inputPath) -or [IO.File]::ReadAllText($destination) -cne $payload){throw 'Latest successful artifact was not moved exactly.'}
  }
  $inputPath=Join-Path $fixture 'unsigned.apk';[IO.File]::WriteAllText($inputPath,'SYNTHETIC INCOMPLETE')
@@ -51,8 +54,27 @@ Invoke-PortableInstance -ProjectId sshdaemon -InstanceId $InstanceId -Mode Prepa
  $artifacts=@([pscustomobject]@{path=$inputPath;bytes=(Get-Item -LiteralPath $inputPath).Length;sha256='synthetic'})
  $PrepareOffline=$true;$run=[pscustomobject]@{ExitCode=0}; & ([scriptblock]::Create($production).GetNewClosure())
  if(!(Test-Path -LiteralPath $inputPath) -or [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD'){throw 'Online preparation moved a staged package.'}
+ $PrepareOffline=$false
+ [IO.File]::WriteAllText($metadata,$metadataJson.Replace('fork.1','fork.2').Replace('"versionCode":68','"versionCode":69'))
+ $nextName='SshDaemon-2.1.49-fork.2.apk'
+ $nextPath=Join-Path (Split-Path $destination) $nextName
+ $receiptGuard=[IO.File]::Open($manifest,'Open','Read','Read')
+ try{
+  $failed=$false;try{& ([scriptblock]::Create($production).GetNewClosure())}catch{$failed=$true}
+ }finally{$receiptGuard.Dispose()}
+ if(!$failed -or (Test-Path -LiteralPath $nextPath) -or !(Test-Path -LiteralPath $inputPath) -or
+    [IO.File]::ReadAllText($destination) -cne 'SYNTHETIC LATEST PAYLOAD' -or
+    [IO.File]::ReadAllText($manifest) -cne $lastReceipt){
+  throw 'Failed versioned publication did not retain the current release.'
+ }
+ & ([scriptblock]::Create($production).GetNewClosure())
+ $nextPackage=Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+ if((Test-Path -LiteralPath $destination) -or $nextPackage.artifact -cne $nextName -or $nextPackage.versionCode -ne 69 -or
+    [IO.File]::ReadAllText($nextPath) -cne 'SYNTHETIC PREPARATION PAYLOAD'){
+  throw 'Versioned publication did not select the new APK and retire the old name.'
+ }
  $fixture=Assert-PortablePlainPath $fixture
  if(-not $fixture.StartsWith(($layout.instanceRoot+'\temp\'),[StringComparison]::OrdinalIgnoreCase)){throw 'Fixture cleanup leaves own temp.'}
  Remove-Item -LiteralPath $fixture -Recurse -Force
- [pscustomobject]@{passed=6;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
+ [pscustomobject]@{passed=8;scope='AST-extracted production publication with synthetic payloads and real lease';realReleaseWrites=0;builds=0;deviceCommands=0}
 }.GetNewClosure())

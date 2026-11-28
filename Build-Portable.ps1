@@ -163,17 +163,32 @@ $callback={
   if(!$PrepareOffline -and $run.ExitCode -eq 0 -and $artifacts.Count){
    $published=@($artifacts|Sort-Object { (Get-Item -LiteralPath $_.path).LastWriteTimeUtc } -Descending)[0]
    if([IO.Path]::GetFileName($published.path) -cne 'app-debug.apk'){throw 'A non-debug APK requires its project signing/completeness finish before publication.'}
+   $outputMetadata=Get-Content -LiteralPath (Join-Path (Split-Path $published.path) 'output-metadata.json') -Raw | ConvertFrom-Json
+   $outputs=@($outputMetadata.elements | Where-Object outputFile -ceq 'app-debug.apk')
+   if($outputs.Count -ne 1 -or $outputs[0].versionName -cnotmatch '^[0-9][A-Za-z0-9.+-]{0,63}$'){
+    throw 'The built APK has no supported version in its output metadata.'
+   }
+   $versionName=[string]$outputs[0].versionName
+   $versionCode=$outputs[0].versionCode
+   $artifactName='SshDaemon-'+$versionName+'.apk'
    $sourceContext=$context
    $sourceLicense=Join-Path $sourceRoot 'LICENSE'
    $publish={
     param($publicationContext)
     $target=Assert-PortablePlainPath (Join-Path $sourceContext.releaseRoot 'android-current')
     [void][IO.Directory]::CreateDirectory($target)
-    $destination=Assert-PortablePlainPath (Join-Path $target 'app-debug.apk')
+    $destination=Assert-PortablePlainPath (Join-Path $target $artifactName)
     $manifest=Assert-PortablePlainPath (Join-Path $target 'package.json')
+    $oldDestination=$null
+    if([IO.File]::Exists($manifest)){
+     $oldArtifact=(Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).artifact
+     if($oldArtifact -cne $artifactName -and $oldArtifact -cmatch '^(app-debug|SshDaemon-[0-9][A-Za-z0-9.+-]{0,63})\.apk$'){
+      $oldDestination=Assert-PortablePlainPath (Join-Path $target $oldArtifact)
+     }
+    }
     [IO.File]::Copy($sourceLicense,(Join-Path $target 'LICENSE'),$true)
     [IO.File]::WriteAllText((Join-Path $target 'README.md'),"# SshDaemon Android package`n`nLatest successful local APK, with debugging disabled and the existing debug signing configuration. Development status. No automatic installation or device testing. Source and GPL license are backed up with the project. Only the latest complete local package is retained.`n",[Text.UTF8Encoding]::new($false))
-    $package=[ordered]@{projectId='sshdaemon';productLine='android-app';status='development';artifact='app-debug.apk';bytes=$published.bytes;sha256=$published.sha256;sourceInstance=$sourceContext.instanceId;completedAt=[DateTimeOffset]::Now.ToString('o');installed=$false;deviceTested=$false}
+    $package=[ordered]@{projectId='sshdaemon';productLine='android-app';status='development';artifact=$artifactName;versionName=$versionName;versionCode=$versionCode;bytes=$published.bytes;sha256=$published.sha256;sourceInstance=$sourceContext.instanceId;completedAt=[DateTimeOffset]::Now.ToString('o');installed=$false;deviceTested=$false}
     $transactionId=[Guid]::NewGuid().ToString('N')
     $stagedManifest=$published.path+'.manifest-'+$transactionId
     $previousApk=$published.path+'.previous-'+$transactionId
@@ -190,6 +205,10 @@ $callback={
      }
      $published.path=$destination
      [IO.File]::Delete($previousApk)
+     if($oldDestination){
+      try{[IO.File]::Delete($oldDestination)}
+      catch{Write-Warning ('The previous APK is still in use: '+[IO.Path]::GetFileName($oldDestination))}
+     }
     }finally{[IO.File]::Delete($stagedManifest)}
    }.GetNewClosure()
    Invoke-PortableInstance -ProjectId sshdaemon -InstanceId local-publication -Mode Prepare -Body $publish

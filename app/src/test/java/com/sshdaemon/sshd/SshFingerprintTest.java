@@ -3,13 +3,19 @@ package com.sshdaemon.sshd;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintMD5;
 import static com.sshdaemon.sshd.SshFingerprint.fingerprintSHA256;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.apache.sshd.common.config.keys.KeyUtils;
 import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.ECPublicKey;
 import java.util.Base64;
@@ -49,5 +55,29 @@ class SshFingerprintTest {
     void testSHA256FingerPrintPublicKey() throws NoSuchAlgorithmException {
         assertThat(fingerprintSHA256(publicKey),
                 Matchers.is("74PJTvpjtpKF/+M25EdRMqwimWF9oX4w35EK6UEhefM="));
+    }
+
+    @Test
+    void fingerprintsRsaInSshWireFormat() throws Exception {
+        var generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        var key = generator.generateKeyPair().getPublic();
+
+        assertThat("SHA256:" + fingerprintSHA256(key).replace("=", ""), Matchers.is(KeyUtils.getFingerPrint(key)));
+    }
+
+    @Test
+    void preservesExistingHostIdentityAndDoesNotReplaceAnUnreadableKey(@TempDir Path directory) throws Exception {
+        var path = directory.resolve("host-key");
+        var legacy = new SimpleGeneratorHostKeyProvider(path);
+        legacy.setKeySize(521);
+        var original = legacy.loadKeys(null).get(0).getPublic();
+
+        var provider = new SshDaemon.PersistentHostKeyProvider(path);
+        assertTrue(KeyUtils.compareKeys(original, provider.loadKeys(null).get(0).getPublic()));
+
+        Files.writeString(path, "not a serialized SSH host key");
+        assertTrue(new SshDaemon.PersistentHostKeyProvider(path).loadKeys(null).isEmpty());
+        assertThat(Files.readString(path), Matchers.is("not a serialized SSH host key"));
     }
 }

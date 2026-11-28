@@ -27,7 +27,15 @@
     <string name="server_status_stopped">Остановлен</string>
 
     <string name="local_network_permission_title">Требуется доступ к локальной сети</string>
-    <string name="local_network_permission_message">SshDaemon необходимо разрешение на доступ к локальной сети, чтобы принимать SSH-подключения от других устройств в вашей сети Wi‑Fi или локальной сети.\n\nВ Android 17 и новее это разрешение нельзя предоставить через обычное диалоговое окно — его необходимо включить в системных настройках.\n\nПредоставьте разрешение «Устройства локальной сети» на следующем экране, чтобы разрешить входящие подключения.</string>
+    <string name="local_network_permission_message">Разрешите доступ к устройствам поблизости в настройках приложения для подключения по SSH через локальную сеть.</string>
+
+    <string name="fingerprint_loading">Загрузка ключа хоста SSH…</string>
+    <string name="fingerprint_unavailable">Не удалось загрузить ключ хоста SSH.</string>
+    <string name="server_starting">Запуск сервера…</string>
+    <string name="server_start_failed">Не удалось запустить сервер SSH: %1$s</string>
+    <string name="server_active_on">Сервер слушает: %1$s</string>
+    <string name="server_active_on_all">Сервер слушает на всех доступных интерфейсах</string>
+    <string name="sftp_root_unavailable">Выберите доступный корневой каталог SFTP.</string>
     <string name="local_network_permission_open_settings">Открыть настройки</string>
 
 </resources>

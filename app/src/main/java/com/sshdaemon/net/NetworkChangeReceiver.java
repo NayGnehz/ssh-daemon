@@ -27,6 +27,7 @@ import java.util.TreeSet;
 public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
 
     private static final Logger logger = LoggerFactory.getLogger(NetworkChangeReceiver.class);
+    private static final String ALL_INTERFACES = "all interfaces";
     private final Spinner networkInterfaces;
     private final MainActivity activity;
     private final ConnectivityManager connectivityManager;
@@ -57,10 +58,20 @@ public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
     private void setAdapter() {
         try {
             synchronized (this) {
-                var interfaces = getInterfaces();
+                var interfaces = new ArrayList<>(getInterfaces());
                 activity.runOnUiThread(() -> {
+                    if (interfaces.isEmpty()) {
+                        interfaces.add(ALL_INTERFACES);
+                    }
+                    var selected = activity.getSelectedInterface();
+                    if (selected != null && !interfaces.contains(selected)) {
+                        // Keep the explicit bind address through network changes. A missing
+                        // interface should fail to bind instead of widening access to all interfaces.
+                        interfaces.add(selected);
+                    }
                     var adapter = (ArrayAdapter<String>) networkInterfaces.getAdapter();
                     if (!isNull(adapter)) {
+                        adapter.setNotifyOnChange(false);
                         adapter.clear();
                         adapter.addAll(interfaces);
                         adapter.notifyDataSetChanged();
@@ -69,6 +80,7 @@ public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
                         adapter.setDropDownViewResource(com.sshdaemon.R.layout.spinner_dropdown_item);
                         networkInterfaces.setAdapter(adapter);
                     }
+                    networkInterfaces.setSelection(selected == null ? 0 : interfaces.indexOf(selected));
                 });
             }
         } catch (Exception e) {
@@ -99,7 +111,7 @@ public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
         }
 
         var interfaces = new ArrayList<>(result);
-        interfaces.add(0, "all interfaces"); // Default option
+        interfaces.add(0, ALL_INTERFACES);
         return interfaces;
     }
 
@@ -120,7 +132,8 @@ public class NetworkChangeReceiver extends ConnectivityManager.NetworkCallback {
                 var hostAddress = inetAddress.getHostAddress();
 
                 if (!isNull(hostAddress) && !(hostAddress.contains("dummy") || hostAddress.contains("rmnet"))) {
-                    result.add(hostAddress.split("%")[0]); // Exclude scope ID for IPv6
+                    // A link-local IPv6 bind needs its scope to identify the interface.
+                    result.add(hostAddress);
                 }
             }
         } catch (Exception e) {

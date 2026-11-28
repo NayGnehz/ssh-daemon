@@ -29,8 +29,10 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.net.Inet6Address;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 
@@ -91,6 +93,37 @@ class NetworkChangeReceiverTest {
 
         verify(mockActivity).setSelectedInterface("192.0.2.4");
         verify(mockActivity).setSelectedInterface(null);
+    }
+
+    @Test
+    void refreshKeepsTheExplicitAddressWhenConnectivityChanges() {
+        when(mockSpinner.getAdapter()).thenReturn(mockAdapter);
+        when(mockActivity.getSelectedInterface()).thenReturn("192.0.2.4");
+
+        networkChangeReceiver.onLost(mockNetwork);
+
+        verify(mockAdapter).addAll(List.of("all interfaces", "192.0.2.4"));
+        verify(mockSpinner).setSelection(1);
+    }
+
+    @Test
+    void preservesTheInterfaceScopeOfLinkLocalIpv6Addresses() throws Exception {
+        setupNetworkConnectivity(true);
+        var bytes = new byte[16];
+        bytes[0] = (byte) 0xfe;
+        bytes[1] = (byte) 0x80;
+        bytes[15] = 1;
+        var address = Inet6Address.getByAddress(null, bytes, 7);
+        var networkInterface = mock(NetworkInterface.class);
+        when(networkInterface.isUp()).thenReturn(true);
+        when(networkInterface.getInetAddresses()).thenReturn(Collections.enumeration(List.of(address)));
+
+        try (var interfaces = mockStatic(NetworkInterface.class)) {
+            interfaces.when(NetworkInterface::getNetworkInterfaces)
+                    .thenReturn(Collections.enumeration(List.of(networkInterface)));
+
+            assertEquals(List.of("all interfaces", address.getHostAddress()), networkChangeReceiver.getInterfaces());
+        }
     }
 
     @Test

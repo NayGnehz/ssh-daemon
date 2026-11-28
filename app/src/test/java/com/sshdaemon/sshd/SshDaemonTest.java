@@ -13,6 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
 
 import org.apache.sshd.client.SshClient;
 import org.apache.sshd.common.config.keys.KeyUtils;
@@ -47,6 +58,28 @@ class SshDaemonTest {
         hostKeyProvider = new SimpleGeneratorHostKeyProvider(hostKeyDirectory.resolve("host-key"));
         // Reset the static isServiceRunning flag before each test
         resetServiceRunningFlag();
+    }
+
+    @Test
+    void reportsAndroidStartupDenialAndStopsWithoutRestarting() {
+        var service = mock(SshDaemon.class, CALLS_REAL_METHODS);
+        doReturn("com.daemon.ssh").when(service).getPackageName();
+        doThrow(new SecurityException("Foreground launch denied"))
+                .when(service).getSystemService(NotificationManager.class);
+
+        try (var intents = mockConstruction(Intent.class, (intent, constructor) -> {
+            if (constructor.arguments().equals(List.of(SshDaemon.ACTION_SERVICE_STATE_CHANGED))) {
+                when(intent.setPackage("com.daemon.ssh")).thenReturn(intent);
+            }
+        })) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 17));
+
+            var error = intents.constructed().get(1);
+            verify(error).putExtra(SshDaemon.EXTRA_START_ERROR, "Foreground launch denied");
+            verify(service).sendBroadcast(error);
+            verify(service).stopSelfResult(17);
+            assertFalse(isRunning());
+        }
     }
 
     @Nested

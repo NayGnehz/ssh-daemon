@@ -27,7 +27,15 @@
     <string name="server_status_stopped">Parado</string>
 
     <string name="local_network_permission_title">Acesso à rede local necessário</string>
-    <string name="local_network_permission_message">O SshDaemon precisa da permissão de rede local para aceitar conexões SSH de outros dispositivos na sua rede Wi‑Fi ou rede local.\n\nNo Android 17 e versões mais recentes, esta permissão não pode ser concedida por uma caixa de diálogo comum — ela precisa ser ativada nas configurações do sistema.\n\nConceda “Dispositivos da rede local” na próxima tela para permitir conexões de entrada.</string>
+    <string name="local_network_permission_message">Permita o acesso a dispositivos próximos nas configurações do app para aceitar conexões SSH pela rede local.</string>
+
+    <string name="fingerprint_loading">Carregando a chave do host SSH…</string>
+    <string name="fingerprint_unavailable">Não foi possível carregar a chave do host SSH.</string>
+    <string name="server_starting">Iniciando o servidor…</string>
+    <string name="server_start_failed">Não foi possível iniciar o servidor SSH: %1$s</string>
+    <string name="server_active_on">Servidor ativo em: %1$s</string>
+    <string name="server_active_on_all">Servidor ativo em todas as interfaces disponíveis</string>
+    <string name="sftp_root_unavailable">Selecione um diretório raiz SFTP disponível.</string>
     <string name="local_network_permission_open_settings">Abrir configurações</string>
 
 </resources>

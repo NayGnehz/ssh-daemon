@@ -161,10 +161,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@android:color/transparent"
-                        android:hint="@string/default_user_value"
                         android:inputType="text"
                         android:maxLines="1"
-                        android:text="@string/default_user_value"
                         android:textSize="@dimen/text_size_body" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -199,7 +197,6 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@android:color/transparent"
-                        android:hint="@string/default_password_value"
                         android:inputType="textPassword"
                         android:maxLines="1"
                         android:textSize="@dimen/text_size_body" />

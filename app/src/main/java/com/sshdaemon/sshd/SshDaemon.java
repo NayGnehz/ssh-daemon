@@ -12,6 +12,7 @@ import static org.bouncycastle.jce.provider.BouncyCastleProvider.PROVIDER_NAME;
 import static java.lang.Math.max;
 import static java.util.Objects.isNull;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -20,7 +21,9 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.service.quicksettings.TileService;
@@ -33,6 +36,7 @@ import com.sshdaemon.R;
 import com.sshdaemon.settings.SshDaemonPreferences;
 
 import org.apache.sshd.common.file.virtualfs.VirtualFileSystemFactory;
+import org.apache.sshd.common.session.SessionContext;
 import org.apache.sshd.common.util.threads.ThreadUtils;
 import org.apache.sshd.server.ServerBuilder;
 import org.apache.sshd.server.SshServer;
@@ -46,17 +50,25 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.Security;
-import java.security.interfaces.ECPublicKey;
+import java.security.Signature;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import javax.crypto.Cipher;
+
 public class SshDaemon extends Service {
 
     public static final String ACTION_SERVICE_STATE_CHANGED = "com.daemon.ssh.SERVICE_STATE_CHANGED";
+    public static final String EXTRA_START_ERROR = "com.daemon.ssh.START_ERROR";
     public static final int NOTIFICATION_ID = 1;
     public static final String CHANNEL_ID = "SshDaemonServiceChannel";
     public static final String SSH_DAEMON = "SshDaemon";
@@ -64,17 +76,36 @@ public class SshDaemon extends Service {
     private static final int THREAD_POOL_SIZE = 10;
 
     private static volatile boolean isServiceRunning = false;
+    private static volatile String listeningInterface;
 
     // Loading this class for isRunning() does not initialize SSH cryptography.
     private static final class CryptoProvider {
         static {
-            var provider = Security.getProvider(PROVIDER_NAME);
-            if (!(provider instanceof BouncyCastleProvider)) {
-                // Android may supply an older provider under the same name.
-                if (provider != null) {
-                    Security.removeProvider(PROVIDER_NAME);
+            try {
+                var previous = Security.getProvider(PROVIDER_NAME);
+                if (!(previous instanceof BouncyCastleProvider)) {
+                    // Probe the bundled provider before replacing Android's provider of the same name.
+                    var bundled = new BouncyCastleProvider();
+                    KeyPairGenerator.getInstance("EC", bundled);
+                    Signature.getInstance("SHA256withECDSA", bundled);
+                    Cipher.getInstance("AES/CTR/NoPadding", bundled);
+                    if (previous != null) {
+                        Security.removeProvider(PROVIDER_NAME);
+                    }
+                    try {
+                        if (Security.addProvider(bundled) < 0) {
+                            throw new IllegalStateException("Could not register the bundled security provider");
+                        }
+                    } finally {
+                        if (previous != null && Security.getProvider(PROVIDER_NAME) == null) {
+                            Security.addProvider(previous);
+                        }
+                    }
                 }
-                Security.addProvider(new BouncyCastleProvider());
+            } catch (GeneralSecurityException | RuntimeException | LinkageError e) {
+                // Allow SSHD to use the platform's normal JCA providers if bundled BC cannot load.
+                System.setProperty("org.apache.sshd.registerBouncyCastle", "false");
+                logger.warn("Using platform cryptography for SSH", e);
             }
         }
 
@@ -105,19 +136,52 @@ public class SshDaemon extends Service {
                 throw new IllegalStateException("App-private storage is unavailable");
             }
             var keyPath = directory.toPath().resolve("ssh_host_rsa_key");
-            appHostKeyProvider = new SimpleGeneratorHostKeyProvider(keyPath);
+            appHostKeyProvider = new PersistentHostKeyProvider(keyPath);
         }
         return appHostKeyProvider;
+    }
+
+    static final class PersistentHostKeyProvider extends SimpleGeneratorHostKeyProvider {
+        PersistentHostKeyProvider(Path path) {
+            super(path);
+            setKeySize(256);
+            setOverwriteAllowed(false);
+        }
+
+        @Override
+        protected Iterable<KeyPair> resolveKeyPairs(SessionContext session, Path path)
+                throws IOException, GeneralSecurityException {
+            if (!Files.notExists(path)) {
+                // Keep an existing identity regardless of its algorithm. An unreadable key
+                // must not be silently replaced with a new identity.
+                return readKeyPairs(session, path);
+            }
+            var generated = super.resolveKeyPairs(session, path);
+            if (!Files.isRegularFile(path)) {
+                throw new IOException("Could not persist the SSH host key");
+            }
+            return generated;
+        }
     }
 
     public static boolean isRunning() {
         return isServiceRunning;
     }
 
+    @Nullable
+    public static String getListeningInterface() {
+        return listeningInterface;
+    }
+
+    public static boolean needsLocalNetworkPermission(Context context) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                && context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED;
+    }
+
     public static Map<SshFingerprint.DIGESTS, String> getFingerPrints(Context context) {
         try {
             return getFingerPrints(getAppHostKeyProvider(context));
-        } catch (IllegalStateException | LinkageError e) {
+        } catch (RuntimeException | LinkageError e) {
             logger.error("Could not load the host key fingerprint", e);
             return Collections.emptyMap();
         }
@@ -129,9 +193,9 @@ public class SshDaemon extends Service {
             CryptoProvider.initialize();
             var keyPairs = keyProvider.loadKeys(null);
             if (!keyPairs.isEmpty()) {
-                ECPublicKey publicKey = (ECPublicKey) keyPairs.get(0).getPublic();
-                result.put(SshFingerprint.DIGESTS.MD5, fingerprintMD5(publicKey));
+                var publicKey = keyPairs.get(0).getPublic();
                 result.put(SshFingerprint.DIGESTS.SHA256, fingerprintSHA256(publicKey));
+                result.put(SshFingerprint.DIGESTS.MD5, fingerprintMD5(publicKey));
             } else {
                 logger.warn("No host key pairs available");
             }
@@ -211,11 +275,16 @@ public class SshDaemon extends Service {
         // service after the process was killed it re-delivers a null intent,
         // which is why we must not rely on any intent extras here.
 
-        var notificationIntent = new Intent(getApplicationContext(), MainActivity.class);
-        var pendingIntent = PendingIntent.getActivity(getApplicationContext(),
-                0, notificationIntent, FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        if (isServiceRunning) {
+            return START_STICKY;
+        }
 
+        PendingIntent pendingIntent;
+        int port;
         try {
+            var notificationIntent = new Intent(this, MainActivity.class);
+            pendingIntent = PendingIntent.getActivity(this,
+                    0, notificationIntent, FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             var serviceChannel = new NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_ID,
@@ -228,27 +297,54 @@ public class SshDaemon extends Service {
             var notification = createNotification(SSH_DAEMON, pendingIntent);
             startForeground(NOTIFICATION_ID, notification);
 
+            if (needsLocalNetworkPermission(this)) {
+                throw new SecurityException(getString(R.string.local_network_permission_title));
+            }
             var preferences = SshDaemonPreferences.open(this);
-            int port = getConfiguredPort(preferences);
+            port = getConfiguredPort(preferences);
+            var keyProvider = getAppHostKeyProvider(this);
             init(preferences.getNetworkInterface(), port, preferences.getUser(),
-                    preferences.getPassword(), preferences.getSftpRootPath(), getAppHostKeyProvider(this));
+                    preferences.getPassword(), preferences.getSftpRootPath(), keyProvider);
+            if (!keyProvider.loadKeys(null).iterator().hasNext()) {
+                throw new IOException(getString(R.string.fingerprint_unavailable));
+            }
             sshd.start();
-            isServiceRunning = true;
-            sendBroadcast(new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName()));
-            TileService.requestListeningState(this, new ComponentName(this, SshDaemonTileService.class));
-            acquireLocks();
-            logger.info("SSH daemon started on port {}", port);
-            updateNotification("SSH Server Running on port " + port, pendingIntent);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException | LinkageError e) {
             logger.error("Failed to start SSH daemon", e);
-            updateNotification("Failed to start SSH Server: " + e.getMessage(), pendingIntent);
-            stopSelf();
-        } catch (IllegalArgumentException | IllegalStateException e) {
-            logger.error("Invalid configuration", e);
-            updateNotification("Invalid configuration: " + e.getMessage(), pendingIntent);
-            stopSelf();
+            var detail = e.getLocalizedMessage();
+            publishServiceState(detail == null || detail.trim().isEmpty() ? e.getClass().getSimpleName() : detail);
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
         }
+
+        listeningInterface = sshd.getHost();
+        isServiceRunning = true;
+        publishServiceState(null);
+        try {
+            acquireLocks();
+        } catch (RuntimeException e) {
+            logger.warn("Could not acquire the server's wake or Wi-Fi lock", e);
+        }
+        try {
+            updateNotification("SSH Server Running on port " + port, pendingIntent);
+        } catch (RuntimeException e) {
+            logger.warn("Could not update the server notification", e);
+        }
+        logger.info("SSH daemon started on port {}", port);
         return START_STICKY;
+    }
+
+    private void publishServiceState(@Nullable String error) {
+        var update = new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName());
+        if (error != null) {
+            update.putExtra(EXTRA_START_ERROR, error);
+        }
+        sendBroadcast(update);
+        try {
+            TileService.requestListeningState(this, new ComponentName(this, SshDaemonTileService.class));
+        } catch (RuntimeException e) {
+            logger.warn("Could not refresh the quick settings tile", e);
+        }
     }
 
     private static int getConfiguredPort(SshDaemonPreferences preferences) {
@@ -297,9 +393,9 @@ public class SshDaemon extends Service {
     public void onDestroy() {
         super.onDestroy();
         isServiceRunning = false;
+        listeningInterface = null;
         releaseLocks();
-        sendBroadcast(new Intent(ACTION_SERVICE_STATE_CHANGED).setPackage(getPackageName()));
-        TileService.requestListeningState(this, new ComponentName(this, SshDaemonTileService.class));
+        publishServiceState(null);
         try {
             if (sshd != null && sshd.isStarted()) {
                 sshd.stop();
@@ -310,7 +406,9 @@ public class SshDaemon extends Service {
         }
         stopForeground(STOP_FOREGROUND_REMOVE);
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.cancel(NOTIFICATION_ID);
+        if (manager != null) {
+            manager.cancel(NOTIFICATION_ID);
+        }
     }
 
     @Override

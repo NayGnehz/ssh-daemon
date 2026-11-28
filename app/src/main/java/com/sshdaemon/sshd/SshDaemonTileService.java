@@ -74,14 +74,20 @@ public class SshDaemonTileService extends TileService {
     }
 
     private void startSshDaemon() {
-        if (SshDaemonPreferences.open(this).getPassword().isEmpty()) {
+        if (SshDaemon.needsLocalNetworkPermission(this)
+                || SshDaemonPreferences.open(this).getPassword().isEmpty()) {
             openMainActivity();
             return;
         }
 
         // The service reads its configuration from preferences; the intent is only a
         // start trigger.
-        ContextCompat.startForegroundService(this, new Intent(this, SshDaemon.class));
+        try {
+            ContextCompat.startForegroundService(this, new Intent(this, SshDaemon.class));
+        } catch (RuntimeException e) {
+            android.util.Log.w(SshDaemon.SSH_DAEMON, "Android refused to start the server from the tile", e);
+            openMainActivity();
+        }
     }
 
     @SuppressWarnings("deprecation")

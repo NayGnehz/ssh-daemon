@@ -27,7 +27,15 @@
     <string name="server_status_stopped">Stopped</string>
 
     <string name="local_network_permission_title">Local network access required</string>
-    <string name="local_network_permission_message">SSH Daemon needs the local network permission to accept SSH connections from other devices on your Wi‑Fi or local network.\n\nOn Android 17 and newer this permission cannot be granted from a normal permission dialog — it has to be enabled in system settings.\n\nGrant “Local network devices” on the next screen to allow incoming connections.</string>
+    <string name="local_network_permission_message">Allow Nearby devices in app settings to accept SSH connections over Wi-Fi or your local network.</string>
+
+    <string name="fingerprint_loading">Loading SSH host key…</string>
+    <string name="fingerprint_unavailable">Could not load the SSH host key.</string>
+    <string name="server_starting">Starting server…</string>
+    <string name="server_start_failed">Could not start the SSH server: %1$s</string>
+    <string name="server_active_on">Server active on: %1$s</string>
+    <string name="server_active_on_all">Server active on all available interfaces</string>
+    <string name="sftp_root_unavailable">Select an available SFTP root directory.</string>
     <string name="local_network_permission_open_settings">Open settings</string>
 
 </resources>

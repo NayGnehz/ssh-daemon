@@ -2,6 +2,7 @@ package com.sshdaemon;
 
 import static android.text.TextUtils.TruncateAt.END;
 import static com.sshdaemon.sshd.SshDaemon.ACTION_SERVICE_STATE_CHANGED;
+import static com.sshdaemon.sshd.SshDaemon.EXTRA_START_ERROR;
 import static com.sshdaemon.sshd.SshDaemon.NOTIFICATION_ID;
 import static com.sshdaemon.sshd.SshDaemon.getFingerPrints;
 import static com.sshdaemon.util.ExternalStorage.getAllStorageLocations;
@@ -34,6 +35,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -59,6 +61,9 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
 
     private String selectedInterface;
+    private boolean starting;
+    private boolean startAfterLocalNetworkGrant;
+    private String startError;
     private ViewHolder views;
     private SshDaemonPreferences preferences;
     private ConnectivityManager connectivityManager;
@@ -69,9 +74,16 @@ public class MainActivity extends AppCompatActivity {
             new ActivityResultContracts.RequestPermission(), granted -> setupNotificationPermissions());
     private final ActivityResultLauncher<String> notificationAccess = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> setupLocalNetworkPermissions());
+    private final ActivityResultLauncher<String> localNetworkAccess = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), this::onLocalNetworkPermissionResult);
     private final BroadcastReceiver serviceStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            starting = false;
+            var error = intent.getStringExtra(EXTRA_START_ERROR);
+            if (error != null || isStarted()) {
+                startError = error;
+            }
             updateViews();
         }
     };
@@ -108,8 +120,8 @@ public class MainActivity extends AppCompatActivity {
     // UI State Management
     private void enableViews(boolean enable) {
         setupBasicViewStates(enable);
-        updateActionButton(enable);
-        updateServerStatusDisplay(enable);
+        updateActionButton();
+        updateServerStatusDisplay();
     }
 
     private void setupBasicViewStates(boolean enable) {
@@ -121,39 +133,39 @@ public class MainActivity extends AppCompatActivity {
         views.keepScreenOn.setEnabled(enable);
     }
 
-    private void updateActionButton(boolean enable) {
-        int iconResource = enable ? R.drawable.play_arrow_black_24dp : R.drawable.pause_black_24dp;
+    private void updateActionButton() {
+        int iconResource = isStarted() ? R.drawable.pause_black_24dp : R.drawable.play_arrow_black_24dp;
         views.startStopAction.setImageResource(iconResource);
+        views.startStopAction.setEnabled(!starting);
     }
 
     // Server Status Management
-    private void updateServerStatusDisplay(boolean enable) {
-        if (!enable) {
-            String statusText = getServerStatusText();
-            views.serverStatusSummary.setText(statusText);
-            views.serverStatusCard.setVisibility(View.VISIBLE);
-        } else {
+    private void updateServerStatusDisplay() {
+        if (!starting && !isStarted() && startError == null) {
             views.serverStatusCard.setVisibility(View.GONE);
+            return;
         }
+        String status = starting ? getString(R.string.server_starting)
+                : isStarted() ? getServerStatusText() : getString(R.string.server_start_failed, startError);
+        views.serverStatusSummary.setText(status);
+        views.serverStatusCard.setVisibility(View.VISIBLE);
     }
 
     private String getServerStatusText() {
-        if (selectedInterface == null) {
+        var boundAddress = SshDaemon.getListeningInterface();
+        if (boundAddress == null || boundAddress.isEmpty()) {
             return buildAllInterfacesStatusText();
         } else {
-            return "Server active on: " + selectedInterface;
+            return getString(R.string.server_active_on, boundAddress);
         }
     }
 
     private String buildAllInterfacesStatusText() {
         var activeInterfaces = getActiveNetworkInterfaces();
         if (activeInterfaces.isEmpty()) {
-            return "Server active on all available interfaces";
+            return getString(R.string.server_active_on_all);
         } else {
-            int count = activeInterfaces.size();
-            String interfaceList = String.join(", ", activeInterfaces);
-            String plural = count > 1 ? "s" : "";
-            return "Server active on: " + interfaceList + " (" + count + " interface" + plural + ")";
+            return getString(R.string.server_active_on, String.join(", ", activeInterfaces));
         }
     }
 
@@ -174,14 +186,23 @@ public class MainActivity extends AppCompatActivity {
     private void setFingerPrints(Map<SshFingerprint.DIGESTS, String> fingerPrints) {
         views.serverFingerprints.removeAllViews();
         addFingerprintHeader();
-        addFingerprintEntries(fingerPrints);
+        if (fingerPrints.isEmpty()) {
+            addFingerprintLine(getString(R.string.fingerprint_unavailable));
+        } else {
+            for (var digest : SshFingerprint.DIGESTS.values()) {
+                var value = fingerPrints.get(digest);
+                if (value != null) {
+                    addFingerprintLine(digest + ": " + value);
+                }
+            }
+        }
     }
 
     private void addFingerprintHeader() {
         var headerText = createFingerprintHeaderTextView();
         var layoutParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
+                LinearLayout.LayoutParams.WRAP_CONTENT
         );
         views.serverFingerprints.addView(headerText, layoutParams);
     }
@@ -193,24 +214,16 @@ public class MainActivity extends AppCompatActivity {
         textView.setMaxLines(1);
         textView.setTextSize(11);
         textView.setText(R.string.fingerprints_label_text);
-        textView.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-        ));
         textView.setTypeface(null, Typeface.BOLD);
         return textView;
     }
 
-    private void addFingerprintEntries(Map<SshFingerprint.DIGESTS, String> fingerPrints) {
-        var layoutParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT
-        );
-
-        for (Map.Entry<SshFingerprint.DIGESTS, String> entry : fingerPrints.entrySet()) {
-            var textView = createTextView(this, "(" + entry.getKey() + ") " + entry.getValue());
-            views.serverFingerprints.addView(textView, layoutParams);
-        }
+    private void addFingerprintLine(String text) {
+        var textView = createTextView(this, text);
+        textView.setSingleLine(false);
+        textView.setEllipsize(null);
+        views.serverFingerprints.addView(textView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     // Preferences Management
@@ -233,34 +246,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void restoreNetworkInterface() {
-        setSelectedInterface(preferences.getNetworkInterface());
+        setSelectedInterface(isStarted() ? SshDaemon.getListeningInterface() : preferences.getNetworkInterface());
         var adapter = (ArrayAdapter<String>) views.networkInterfaceSpinner.getAdapter();
         if (adapter == null) {
             return;
         }
         var position = adapter.getPosition(selectedInterface);
-
-        if (position >= 0) {
-            views.networkInterfaceSpinner.setSelection(position);
+        if (selectedInterface != null && position < 0) {
+            adapter.add(selectedInterface);
+            position = adapter.getCount() - 1;
         }
+        views.networkInterfaceSpinner.setSelection(Math.max(position, 0));
     }
 
     private void restoreTextFields() {
         var defaultPort = getString(R.string.default_port_value);
-        var defaultUser = getString(R.string.default_user_value);
-
         views.portValue.setText(preferences.getPort(defaultPort));
-        views.userValue.setText(preferences.getUser(defaultUser));
+        var savedUser = preferences.getUser("");
+        views.userValue.setText(savedUser.equals(getString(R.string.default_user_value))
+                || savedUser.equals(SshDaemonPreferences.DEFAULT_USER) ? "" : savedUser);
         views.passwordValue.setText(preferences.getPassword());
     }
 
     private void restoreSftpPath() {
+        var previous = views.sftpPaths.getSelectedItem();
         var locations = getAllStorageLocations(this);
         var adapter = new ArrayAdapter<>(this, R.layout.spinner_item, locations);
         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
         views.sftpPaths.setAdapter(adapter);
         views.sftpPaths.setVisibility(locations.size() > 1 ? View.VISIBLE : View.GONE);
-        var savedPath = preferences.getSftpRootPath();
+        var savedPath = previous instanceof String path ? path : preferences.getSftpRootPath();
         var position = adapter.getPosition(savedPath);
         views.sftpPaths.setSelection(Math.max(position, 0));
     }
@@ -305,19 +320,24 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupLocalNetworkPermissions() {
-        // ACCESS_LOCAL_NETWORK is only required (and only exists) when targeting
-        // Android 17 (SDK 37 / CINNAMON_BUN) or higher. On lower target SDKs local
-        // network access is implicitly granted via the INTERNET permission.
-        //
-        // During the Local Network Protections rollout this permission is NOT a
-        // standard "dangerous" runtime permission, so requestPermissions() does not
-        // show a dialog. The user must grant it from the app's settings screen, so
-        // show a rationale first explaining why, then route them there on confirm.
-        //
-        // Called once the preceding permission steps are complete.
-        if (!needsLocalNetworkPermission()) {
+        if (SshDaemon.needsLocalNetworkPermission(this)) {
+            localNetworkAccess.launch(Manifest.permission.ACCESS_LOCAL_NETWORK);
+        }
+    }
+
+    private void onLocalNetworkPermissionResult(boolean granted) {
+        if (!startAfterLocalNetworkGrant) {
             return;
         }
+        startAfterLocalNetworkGrant = false;
+        if (granted) {
+            handleStartService();
+        } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+            showLocalNetworkSettings();
+        }
+    }
+
+    private void showLocalNetworkSettings() {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.local_network_permission_title)
                 .setMessage(R.string.local_network_permission_message)
@@ -333,18 +353,13 @@ public class MainActivity extends AppCompatActivity {
         startActivity(intent);
     }
 
-    private boolean needsLocalNetworkPermission() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
-                && checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED;
-    }
-
     // Service Status Management
     private boolean isStarted() {
         return SshDaemon.isRunning();
     }
 
     private void updateViews() {
-        enableViews(!isStarted());
+        enableViews(!starting && !isStarted());
         applyKeepScreenOn();
     }
 
@@ -364,10 +379,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // Utility Methods
-    private String getValue(EditText editText) {
-        return editText.getText().toString().isEmpty() ?
-                editText.getHint().toString() :
-                editText.getText().toString();
+    private String getValue(EditText editText, String fallback) {
+        var value = editText.getText().toString();
+        return value.isEmpty() ? fallback : value;
     }
 
     // Lifecycle Methods
@@ -415,6 +429,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void initializeApp() {
         addFingerprintHeader();
+        addFingerprintLine(getString(R.string.fingerprint_loading));
         restoreValues();
         updateViews();
         var appContext = getApplicationContext();
@@ -455,7 +470,7 @@ public class MainActivity extends AppCompatActivity {
         ContextCompat.registerReceiver(this, serviceStateReceiver,
                 new IntentFilter(ACTION_SERVICE_STATE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED);
-        restoreValues();
+        restoreSftpPath();
         updateViews();
     }
 
@@ -482,6 +497,10 @@ public class MainActivity extends AppCompatActivity {
         this.selectedInterface = selectedInterface;
     }
 
+    public String getSelectedInterface() {
+        return isStarted() ? SshDaemon.getListeningInterface() : selectedInterface;
+    }
+
     // Click Handlers
     public void startStopClicked(View view) {
         if (isStarted()) {
@@ -492,7 +511,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleStopService() {
-        enableViews(true);
         stopService();
     }
 
@@ -503,19 +521,43 @@ public class MainActivity extends AppCompatActivity {
             views.passwordValue.requestFocus();
             return;
         }
-
+        if (serviceParams.sftpRootPath == null) {
+            Toast.makeText(this, R.string.sftp_root_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (SshDaemon.needsLocalNetworkPermission(this)) {
+            startAfterLocalNetworkGrant = true;
+            setupLocalNetworkPermissions();
+            return;
+        }
+        startError = null;
         views.passwordLayout.setError(null);
+        var chosenInterface = views.networkInterfaceSpinner.getSelectedItem();
+        if (chosenInterface instanceof String address) {
+            selectedInterface = views.networkInterfaceSpinner.getSelectedItemPosition() > 0 ? address : null;
+        }
         storeValues(serviceParams);
-        enableViews(false);
-
-        startSshDaemon();
+        starting = true;
+        updateViews();
+        try {
+            startSshDaemon();
+        } catch (RuntimeException e) {
+            Log.w(SshDaemon.SSH_DAEMON, "Android refused to start the server", e);
+            starting = false;
+            startError = e.getLocalizedMessage();
+            if (startError == null) {
+                startError = e.getClass().getSimpleName();
+            }
+            updateViews();
+        }
     }
 
     private ServiceParameters collectServiceParameters() {
-        var port = getValue(views.portValue);
-        var user = getValue(views.userValue);
+        var port = getValue(views.portValue, SshDaemonPreferences.DEFAULT_PORT);
+        var user = getValue(views.userValue, SshDaemonPreferences.DEFAULT_USER);
         var password = views.passwordValue.getText().toString();
-        var sftpRootPath = views.sftpPaths.getSelectedItem().toString();
+        var path = views.sftpPaths.getSelectedItem();
+        var sftpRootPath = path == null ? null : path.toString();
         return new ServiceParameters(port, user, password, sftpRootPath);
     }
 
