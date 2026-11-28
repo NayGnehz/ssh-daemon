@@ -33,6 +33,7 @@
     <string name="fingerprint_unavailable">无法读取 SSH 主机密钥。</string>
     <string name="server_starting">正在启动服务器…</string>
     <string name="server_start_failed">SSH 服务器启动失败：%1$s</string>
+    <string name="ssh_runtime_unavailable">无法加载 SSH 运行组件</string>
     <string name="server_active_on">服务器监听：%1$s</string>
     <string name="server_active_on_all">服务器监听所有可用接口</string>
     <string name="sftp_root_unavailable">请选择可用的 SFTP 根目录。</string>

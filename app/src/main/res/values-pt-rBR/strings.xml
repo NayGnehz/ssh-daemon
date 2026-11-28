@@ -33,6 +33,7 @@
     <string name="fingerprint_unavailable">Não foi possível carregar a chave do host SSH.</string>
     <string name="server_starting">Iniciando o servidor…</string>
     <string name="server_start_failed">Não foi possível iniciar o servidor SSH: %1$s</string>
+    <string name="ssh_runtime_unavailable">Não foi possível carregar um componente do SSH</string>
     <string name="server_active_on">Servidor ativo em: %1$s</string>
     <string name="server_active_on_all">Servidor ativo em todas as interfaces disponíveis</string>
     <string name="sftp_root_unavailable">Selecione um diretório raiz SFTP disponível.</string>

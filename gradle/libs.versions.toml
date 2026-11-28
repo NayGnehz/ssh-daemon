@@ -5,8 +5,8 @@ minSdk = "26"
 targetSdk = "37"
 
 # App version
-versionCode = "68"
-versionName = "2.1.49-fork.1"
+versionCode = "69"
+versionName = "2.1.49-fork.2"
 
 # Build tools
 androidGradlePlugin = "9.5.2"

@@ -311,7 +311,8 @@ public class SshDaemon extends Service {
             sshd.start();
         } catch (IOException | RuntimeException | LinkageError e) {
             logger.error("Failed to start SSH daemon", e);
-            var detail = e.getLocalizedMessage();
+            var detail = e instanceof LinkageError
+                    ? getString(R.string.ssh_runtime_unavailable) : e.getLocalizedMessage();
             publishServiceState(detail == null || detail.trim().isEmpty() ? e.getClass().getSimpleName() : detail);
             stopSelfResult(startId);
             return START_NOT_STICKY;

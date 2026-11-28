@@ -33,6 +33,7 @@
     <string name="fingerprint_unavailable">Could not load the SSH host key.</string>
     <string name="server_starting">Starting server…</string>
     <string name="server_start_failed">Could not start the SSH server: %1$s</string>
+    <string name="ssh_runtime_unavailable">Could not load an SSH runtime component</string>
     <string name="server_active_on">Server active on: %1$s</string>
     <string name="server_active_on_all">Server active on all available interfaces</string>
     <string name="sftp_root_unavailable">Select an available SFTP root directory.</string>

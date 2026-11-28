@@ -419,6 +419,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupWindowInsets() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
+                .setAppearanceLightStatusBars(true);
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root_layout), (view, insets) -> {
             var systemBarsInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             view.setPadding(systemBarsInsets.left, systemBarsInsets.top,

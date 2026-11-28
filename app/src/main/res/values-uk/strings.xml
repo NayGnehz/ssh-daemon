@@ -33,6 +33,7 @@
     <string name="fingerprint_unavailable">Не вдалося завантажити ключ хоста SSH.</string>
     <string name="server_starting">Запуск сервера…</string>
     <string name="server_start_failed">Не вдалося запустити сервер SSH: %1$s</string>
+    <string name="ssh_runtime_unavailable">Не вдалося завантажити компонент SSH</string>
     <string name="server_active_on">Сервер слухає: %1$s</string>
     <string name="server_active_on_all">Сервер слухає на всіх доступних інтерфейсах</string>
     <string name="sftp_root_unavailable">Виберіть доступний кореневий каталог SFTP.</string>
